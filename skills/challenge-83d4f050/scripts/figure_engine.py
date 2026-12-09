@@ -27,8 +27,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.lines import Line2D
-from matplotlib.legend_handler import HandlerLine2D
-from matplotlib.patches import Ellipse, FancyArrowPatch, FancyBboxPatch, Rectangle
+from matplotlib.legend_handler import HandlerBase, HandlerLine2D
+from matplotlib.patches import Ellipse, FancyArrowPatch, FancyBboxPatch, Polygon, Rectangle
 import numpy as np
 
 SCHEMA_VERSION = "scientific-figure-spec/v1"
@@ -43,7 +43,23 @@ EDGE_STYLES = {
     "flow": ("-", "-|>", "solid"),
     "dependency": (":", "-|>", "solid"),
 }
-SHAPES = {"rounded", "rect", "ellipse", "diamond"}
+SHAPES = {"rounded", "rect", "ellipse", "diamond", "hexagon"}
+# Biological identity is already source-bound in entity_type. Use it to drive
+# the actual figure rather than leaving every entity as the same rounded box.
+# Values: default shape, font style, border style, default legend label.
+ENTITY_VISUALS = {
+    "gene": ("rect", "italic", "solid", "Gene (italic)"),
+    "transcript": ("rect", "italic", "solid", "Transcript (italic)"),
+    "protein": ("rounded", "normal", "solid", "Protein"),
+    "complex": ("hexagon", "normal", "solid", "Complex"),
+    "protein_complex": ("hexagon", "normal", "solid", "Protein complex"),
+    "family": ("diamond", "normal", "dashed", "Family"),
+    "protein_family": ("diamond", "normal", "dashed", "Protein family"),
+    "small_molecule": ("ellipse", "normal", "solid", "Small molecule"),
+    "metabolite": ("ellipse", "normal", "solid", "Metabolite"),
+    "ion": ("ellipse", "normal", "solid", "Ion"),
+    "cell_type": ("rect", "normal", "solid", "Cell type"),
+}
 FONT_CANDIDATES = [
     "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK HK",
     "Source Han Sans SC", "Microsoft YaHei", "SimHei",
@@ -60,6 +76,33 @@ class TerminalEdgeLegendHandler(HandlerLine2D):
             if artist.get_marker() not in (None, "None", ""):
                 artist.set_markevery([-1])
         return artists
+
+
+class EntityLegendHandle(Rectangle):
+    """Carry entity style into a handler that draws the exact biological glyph."""
+
+    def __init__(self, item: dict[str, Any]) -> None:
+        super().__init__((0, 0), 1, 1, label=item["label"])
+        self.entity_item = item
+
+
+class EntityLegendHandler(HandlerBase):
+    def create_artists(self, legend: Any, orig_handle: EntityLegendHandle, xdescent: float, ydescent: float,
+                       width: float, height: float, fontsize: float, trans: Any) -> list[Any]:
+        item = orig_handle.entity_item
+        x, y = -xdescent, -ydescent
+        common = {"facecolor": item["fill"], "edgecolor": item["color"], "linestyle": item["border_style"], "linewidth": 1.2, "transform": trans}
+        if item["shape"] == "ellipse":
+            patch: Any = Ellipse((x + width / 2, y + height / 2), width, height, **common)
+        elif item["shape"] == "diamond":
+            patch = Polygon([(x + width/2, y + height), (x + width, y + height/2), (x + width/2, y), (x, y + height/2)], closed=True, **common)
+        elif item["shape"] == "hexagon":
+            patch = Polygon([(x + width/2 + math.cos(math.radians(angle)) * width/2, y + height/2 + math.sin(math.radians(angle)) * height/2) for angle in range(0, 360, 60)], closed=True, **common)
+        elif item["shape"] == "rounded":
+            patch = FancyBboxPatch((x, y), width, height, boxstyle=f"round,pad=0,rounding_size={height * 0.18}", **common)
+        else:
+            patch = Rectangle((x, y), width, height, **common)
+        return [patch]
 
 
 class SpecError(ValueError):
@@ -124,6 +167,10 @@ def wrap_label(label: str, width: int | None) -> str:
     return "\n".join(textwrap.wrap(label, width=width, break_long_words=False, break_on_hyphens=False))
 
 
+def entity_key(value: Any) -> str:
+    return re.sub(r"[\s-]+", "_", str(value).strip().lower())
+
+
 def normalize_common(spec: dict[str, Any]) -> dict[str, Any]:
     require(isinstance(spec, dict), "spec must be a JSON object")
     require(spec.get("schema_version") == SCHEMA_VERSION, f"schema_version must be {SCHEMA_VERSION}")
@@ -171,6 +218,8 @@ def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
         "fill": str(node.get("fill", "#EAF2F8" if kind == "nodes" else "#F7F9FA")),
         "stroke": str(node.get("stroke", "#1F2933")),
         "font_size": finite_number(node.get("font_size", 10), f"{path}.font_size"),
+        "font_style": str(node.get("font_style", "normal")),
+        "border_style": str(node.get("border_style", "solid")),
         "wrap": int(node.get("wrap", 18)),
         "decorative": decorative,
         "source": anchor(node.get("source"), f"{path}.source", required=not decorative),
@@ -179,13 +228,22 @@ def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
     require(0.01 <= result["w"] <= 1 and 0.01 <= result["h"] <= 1, f"{path}: invalid w/h")
     require(result["x"] - result["w"] / 2 >= 0 and result["x"] + result["w"] / 2 <= 1, f"{path}: node exceeds horizontal canvas")
     require(result["y"] - result["h"] / 2 >= 0 and result["y"] + result["h"] / 2 <= 1, f"{path}: node exceeds vertical canvas")
-    require(result["shape"] in SHAPES, f"{path}.shape: unsupported {result['shape']}")
     require(5 <= result["font_size"] <= 40, f"{path}.font_size: expected 5..40")
+    require(result["font_style"] in {"normal", "italic", "oblique"}, f"{path}.font_style: expected normal, italic or oblique")
+    require(result["border_style"] in {"solid", "dashed", "dotted"}, f"{path}.border_style: expected solid, dashed or dotted")
     if kind == "nodes":
         entity_type = str(node.get("entity_type", "")).strip()
         if decorative and not entity_type:
             entity_type = "decorative"
         require(bool(entity_type), f"{path}.entity_type: required (gene, transcript, protein, complex, family, cell type, metabolite, etc.)")
+        visual = ENTITY_VISUALS.get(entity_key(entity_type))
+        if visual is not None:
+            if "shape" not in node:
+                result["shape"] = visual[0]
+            if "font_style" not in node:
+                result["font_style"] = visual[1]
+            if "border_style" not in node:
+                result["border_style"] = visual[2]
         aliases = node.get("aliases", [])
         require(isinstance(aliases, list) and all(isinstance(value, str) for value in aliases), f"{path}.aliases: expected an array of strings")
         compartment = str(node.get("compartment", "")).strip()
@@ -202,6 +260,7 @@ def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
             "compartment": compartment,
             "placement": placement,
         })
+    require(result["shape"] in SHAPES, f"{path}.shape: unsupported {result['shape']}")
     return result
 
 
@@ -273,10 +332,36 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
         label = str(item.get("label", "")).strip()
         kind = str(item.get("kind", "")).strip()
         require(bool(label), f"legend[{i}].label: required")
-        require(kind in EDGE_STYLES or kind == "node", f"legend[{i}].kind: unsupported")
-        legend.append({"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))})
+        require(kind in EDGE_STYLES or kind in {"node", "entity"}, f"legend[{i}].kind: unsupported")
+        normalized_item = {"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))}
+        if kind == "entity":
+            entity_type = str(item.get("entity_type", "")).strip()
+            visual = ENTITY_VISUALS.get(entity_key(entity_type))
+            require(visual is not None, f"legend[{i}].entity_type: unsupported biological entity type {entity_type!r}")
+            normalized_item.update({
+                "entity_type": entity_type,
+                "shape": str(item.get("shape", visual[0])),
+                "fill": str(item.get("fill", "#EAF2F8")),
+                "border_style": str(item.get("border_style", visual[2])),
+            })
+            require(normalized_item["shape"] in SHAPES, f"legend[{i}].shape: unsupported")
+            require(normalized_item["border_style"] in {"solid", "dashed", "dotted"}, f"legend[{i}].border_style: unsupported")
+        legend.append(normalized_item)
+    if spec.get("auto_entity_legend", True) is not False:
+        present_types = {entity_key(item["entity_type"]) for item in legend if item["kind"] == "entity"}
+        for node in nodes:
+            key = entity_key(node["entity_type"])
+            visual = ENTITY_VISUALS.get(key)
+            if visual is None or key in present_types:
+                continue
+            legend.append({
+                "label": visual[3], "kind": "entity", "entity_type": node["entity_type"],
+                "shape": node["shape"], "fill": node["fill"], "color": node["stroke"],
+                "border_style": node["border_style"],
+            })
+            present_types.add(key)
     used_edge_kinds = {edge["kind"] for edge in edges if not edge["decorative"]}
-    legend_edge_kinds = {item["kind"] for item in legend if item["kind"] != "node"}
+    legend_edge_kinds = {item["kind"] for item in legend if item["kind"] in EDGE_STYLES}
     missing_legend = sorted(used_edge_kinds - legend_edge_kinds)
     require(not missing_legend, "legend missing relation kind(s): " + ", ".join(missing_legend))
     result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
@@ -429,24 +514,60 @@ def rectangle_boundary(node: dict[str, Any], toward: tuple[float, float], ellips
     return node["x"] + dx * scale, node["y"] + dy * scale
 
 
+def polygon_boundary(node: dict[str, Any], toward: tuple[float, float]) -> tuple[float, float]:
+    if node["shape"] == "diamond":
+        vertices = [(node["x"], node["y"] + node["h"] / 2), (node["x"] + node["w"] / 2, node["y"]), (node["x"], node["y"] - node["h"] / 2), (node["x"] - node["w"] / 2, node["y"])]
+    else:
+        vertices = [(node["x"] + math.cos(math.radians(angle)) * node["w"] / 2, node["y"] + math.sin(math.radians(angle)) * node["h"] / 2) for angle in range(0, 360, 60)]
+    dx, dy = toward[0] - node["x"], toward[1] - node["y"]
+    if dx == 0 and dy == 0:
+        return node["x"], node["y"]
+    best: tuple[float, float] | None = None
+    best_t = math.inf
+    for index, start in enumerate(vertices):
+        end = vertices[(index + 1) % len(vertices)]
+        ex, ey = end[0] - start[0], end[1] - start[1]
+        denominator = dx * ey - dy * ex
+        if abs(denominator) < 1e-12:
+            continue
+        qx, qy = start[0] - node["x"], start[1] - node["y"]
+        t = (qx * ey - qy * ex) / denominator
+        u = (qx * dy - qy * dx) / denominator
+        if t > 1e-9 and -1e-9 <= u <= 1 + 1e-9 and t < best_t:
+            best_t = t
+            best = (node["x"] + t * dx, node["y"] + t * dy)
+    require(best is not None, f"node {node['id']}: could not compute polygon boundary")
+    return best
+
+
+def shape_boundary(node: dict[str, Any], toward: tuple[float, float]) -> tuple[float, float]:
+    if node["shape"] == "ellipse":
+        return rectangle_boundary(node, toward, ellipse=True)
+    if node["shape"] in {"diamond", "hexagon"}:
+        return polygon_boundary(node, toward)
+    return rectangle_boundary(node, toward)
+
+
 def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
     x, y, w, h = node["x"], node["y"], node["w"], node["h"]
-    common = {"facecolor": node["fill"], "edgecolor": node["stroke"], "linewidth": 1.2 if not group else 1.0, "zorder": 1 if group else 4}
+    common = {"facecolor": node["fill"], "edgecolor": node["stroke"], "linewidth": 1.2 if not group else 1.0, "linestyle": node["border_style"], "zorder": 1 if group else 4}
     if node["shape"] == "ellipse":
         patch = Ellipse((x, y), w, h, **common)
     elif node["shape"] == "diamond":
-        from matplotlib.patches import Polygon
         patch = Polygon([(x, y+h/2), (x+w/2, y), (x, y-h/2), (x-w/2, y)], closed=True, **common)
+    elif node["shape"] == "hexagon":
+        patch = Polygon([(x + math.cos(math.radians(angle)) * w/2, y + math.sin(math.radians(angle)) * h/2) for angle in range(0, 360, 60)], closed=True, **common)
     elif node["shape"] == "rounded":
         patch = FancyBboxPatch((x-w/2, y-h/2), w, h, boxstyle="round,pad=0.008,rounding_size=0.015", **common)
     else:
         patch = Rectangle((x-w/2, y-h/2), w, h, **common)
     patch.set_gid(("group-" if group else "node-") + node["id"])
     ax.add_patch(patch)
+    font_kwargs = {"fontfamily": "DejaVu Sans"} if node["font_style"] in {"italic", "oblique"} and node["label"].isascii() else {}
     if group:
-        text = ax.text(x - w/2 + 0.015, y - h/2 + 0.015, wrap_label(node["label"], node["wrap"]), ha="left", va="bottom", fontsize=min(node["font_size"], 9), color="#4B5563", zorder=5)
+        text = ax.text(x - w/2 + 0.015, y - h/2 + 0.015, wrap_label(node["label"], node["wrap"]), ha="left", va="bottom", fontsize=min(node["font_size"], 9), fontstyle=node["font_style"], color="#4B5563", zorder=5, **font_kwargs)
     else:
-        text = ax.text(x, y, wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], color="#17202A", zorder=5)
+        text = ax.text(x, y, wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], fontstyle=node["font_style"], color="#17202A", zorder=5, **font_kwargs)
     text.set_gid(("group-label-" if group else "node-label-") + node["id"])
 
 
@@ -459,12 +580,12 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     for edge in spec["edges"]:
         source = node_by_id[edge["from"]]
         target = node_by_id[edge["to"]]
-        start = rectangle_boundary(source, (target["x"], target["y"]), source["shape"] == "ellipse")
-        end = rectangle_boundary(target, (source["x"], source["y"]), target["shape"] == "ellipse")
+        start = shape_boundary(source, (target["x"], target["y"]))
+        end = shape_boundary(target, (source["x"], source["y"]))
         linestyle, arrowstyle, _ = EDGE_STYLES[edge["kind"]]
         if source["id"] == target["id"]:
-            start = (source["x"] + source["w"] * 0.3, source["y"] + source["h"] * 0.5)
-            end = (source["x"] - source["w"] * 0.3, source["y"] + source["h"] * 0.5)
+            start = shape_boundary(source, (source["x"] + source["w"], source["y"] + source["h"]))
+            end = shape_boundary(source, (source["x"] - source["w"], source["y"] + source["h"]))
         if edge["kind"] in {"inhibition", "binding"}:
             arrow = FancyArrowPatch(start, end, arrowstyle="-", linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
         else:
@@ -489,10 +610,13 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     if spec["title"]:
         title = ax.text(0.5, 0.99, spec["title"], ha="center", va="top", fontsize=16, fontweight="bold", color="#111827")
         title.set_gid("figure-title")
+    legend_rows = 0
     if spec["legend"]:
         handles = []
         for item in spec["legend"]:
-            if item["kind"] == "node":
+            if item["kind"] == "entity":
+                handle = EntityLegendHandle(item)
+            elif item["kind"] == "node":
                 handle = Rectangle((0, 0), 1, 1, facecolor=item["color"], edgecolor="#1F2933", label=item["label"])
             else:
                 linestyle, _, _ = EDGE_STYLES[item["kind"]]
@@ -512,10 +636,12 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
                     label=item["label"],
                 )
             handles.append(handle)
-        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=8.5, handler_map={Line2D: TerminalEdgeLegendHandler(numpoints=2)})
+        legend_rows = math.ceil(len(handles) / 4)
+        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=8.5, handler_map={Line2D: TerminalEdgeLegendHandler(numpoints=2), EntityLegendHandle: EntityLegendHandler()})
         legend.set_gid("figure-legend")
     if spec["notes"]:
-        note = ax.text(0.01, 0.01, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
+        note_y = 0.01 + (0.035 + 0.045 * max(0, legend_rows - 1) if legend_rows else 0)
+        note = ax.text(0.01, note_y, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
         note.set_gid("figure-notes")
     rows = []
     for group in spec["groups"]:
