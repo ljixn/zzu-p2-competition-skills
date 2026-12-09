@@ -59,7 +59,7 @@ Minimal synthetic schema example:
 }
 ```
 
-Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
+Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation, use `edit` without `template` for source-only repairs, or `edit` with both `source_deck` and `template` for cross-template adaptation.
 
 ## Source-preserving edit mode
 
@@ -82,6 +82,35 @@ Layout is a zero-based index across all masters or an exact unique layout name. 
 ```
 
 Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio.
+
+### Cross-template adaptation of a starting deck
+
+Add the independent target template and a target layout for every source slide:
+
+```json
+{
+  "schema_version": "academic-deck-spec/v1",
+  "case_id": "current-case",
+  "mode": "edit",
+  "source_deck": "starting-deck.pptx",
+  "template": "actual-target-template.pptx",
+  "clear_template_slides": true,
+  "max_slides": 1,
+  "slides": [
+    {
+      "slide_number": 1,
+      "layout": "Actual Target Content Layout",
+      "body_box": {"x": 0.06, "y": 0.24, "w": 0.50, "h": 0.52},
+      "notes": "Explain the preserved result and its source conditions.",
+      "evidence": [{"file": "paper.pdf", "locator": "p. 4, Table 1", "supports": "All values and claims retained on this page"}]
+    }
+  ]
+}
+```
+
+This mode builds slides from the actual target layouts and removes target example slides. It requires exactly one mapping per source slide; use `build` for intentional omissions, reordering or a different final page count. Source titles and text enter matching target placeholders where available, otherwise the target body placeholder or a recorded text box. Text hierarchy is retained while target typography can take effect. `body_box` repositions a preserved body without clearing it. Source pictures are copied as editable image objects and aspect-fitted; tables are recreated as editable cells. Notes come from the source unless overridden.
+
+Cross-package charts, groups, SmartArt, media and other unsupported objects produce explicit warnings rather than silent omissions; recreate them from actual inputs and inspect the render before claiming completeness. Cropped source pictures are placed from their full image with a warning. Target masters, layouts and themes are retained, but visual and source-fidelity review remains mandatory.
 
 ## Evidence, notes and output
 

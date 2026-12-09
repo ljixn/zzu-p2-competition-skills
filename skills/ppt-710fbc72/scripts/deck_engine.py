@@ -13,12 +13,14 @@ import json
 import math
 import re
 import sys
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.oxml.xmlchemy import OxmlElement
+from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 from PIL import Image
@@ -88,6 +90,13 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         deck_path = str(resolved)
     elif mode == "edit":
         raise DeckError("source_deck is required in edit mode")
+    template_path = None
+    if mode == "edit" and raw.get("template"):
+        template_value = raw["template"]
+        template_path = Path(str(template_value))
+        template_path = (base_dir / template_path).resolve() if not template_path.is_absolute() else template_path
+        require(template_path.is_file(), f"target template not found: {template_value}")
+        template_path = str(template_path)
     slides_raw = raw.get("slides")
     require(isinstance(slides_raw, list) and slides_raw, "slides must be a non-empty array")
     slides = []
@@ -100,7 +109,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         bullets_raw = item.get("bullets", [])
         require(isinstance(bullets_raw, list), f"{path}.bullets: expected array")
         bullets = [str(v).strip() for v in bullets_raw if str(v).strip()]
-        require(bool(title or claim or bullets or item.get("images") or item.get("replacements")), f"{path}: slide has no requested content/edit")
+        require(bool(title or claim or bullets or item.get("images") or item.get("replacements") or (mode == "edit" and template_path)), f"{path}: slide has no requested content/edit or target-layout mapping")
         evidence_raw = item.get("evidence", [])
         require(isinstance(evidence_raw, list), f"{path}.evidence: expected array")
         evidence = [anchor(v, f"{path}.evidence[{j}]") for j, v in enumerate(evidence_raw)]
@@ -161,7 +170,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         "schema_version": SCHEMA_VERSION,
         "case_id": case_id,
         "mode": mode,
-        "template": str(deck_path) if mode == "build" and deck_path else None,
+        "template": str(deck_path) if mode == "build" and deck_path else template_path,
         "source_deck": str(deck_path) if mode == "edit" else None,
         "clear_template_slides": raw.get("clear_template_slides", True) is True,
         "title": str(raw.get("title", "")).strip(),
@@ -295,6 +304,158 @@ def add_images(slide, prs: Presentation, images: list[dict[str, Any]], warnings:
             warnings.append(f"Image aspect ratio changed unexpectedly: {image['path']}")
 
 
+def scaled_shape_box(shape, source_prs: Presentation, target_prs: Presentation) -> tuple[int, int, int, int]:
+    """Scale a source shape's relative box without assuming equal slide sizes."""
+    return (
+        int(shape.left / source_prs.slide_width * target_prs.slide_width),
+        int(shape.top / source_prs.slide_height * target_prs.slide_height),
+        int(shape.width / source_prs.slide_width * target_prs.slide_width),
+        int(shape.height / source_prs.slide_height * target_prs.slide_height),
+    )
+
+
+def copy_text_frame(source_frame, target_frame) -> None:
+    """Copy text and hierarchy while letting the target layout supply typography."""
+    target_frame.clear()
+    target_frame.word_wrap = True
+    for index, source_paragraph in enumerate(source_frame.paragraphs):
+        paragraph = target_frame.paragraphs[0] if index == 0 else target_frame.add_paragraph()
+        paragraph.text = source_paragraph.text
+        paragraph.level = source_paragraph.level
+        if source_paragraph.alignment is not None:
+            paragraph.alignment = source_paragraph.alignment
+
+
+def copy_source_picture(source_shape, target_slide, source_prs: Presentation, target_prs: Presentation, warnings: list[str]) -> None:
+    x, y, w, h = scaled_shape_box(source_shape, source_prs, target_prs)
+    image_width, image_height = source_shape.image.size
+    require(image_width > 0 and image_height > 0, "source picture has invalid dimensions")
+    scale = min(w / image_width, h / image_height)
+    actual_w, actual_h = image_width * scale, image_height * scale
+    picture = target_slide.shapes.add_picture(
+        BytesIO(source_shape.image.blob),
+        int(x + (w - actual_w) / 2),
+        int(y + (h - actual_h) / 2),
+        int(actual_w),
+        int(actual_h),
+    )
+    picture.name = source_shape.name
+    if any(abs(getattr(source_shape, side)) > 1e-9 for side in ("crop_left", "crop_right", "crop_top", "crop_bottom")):
+        warnings.append(f"Source picture '{source_shape.name}' had cropping; the full source image was placed instead")
+
+
+def copy_source_table(source_shape, target_slide, source_prs: Presentation, target_prs: Presentation) -> None:
+    source_table = source_shape.table
+    x, y, w, h = scaled_shape_box(source_shape, source_prs, target_prs)
+    target_table = target_slide.shapes.add_table(len(source_table.rows), len(source_table.columns), x, y, w, h).table
+    for column_index, source_column in enumerate(source_table.columns):
+        if source_shape.width:
+            target_table.columns[column_index].width = int(source_column.width / source_shape.width * w)
+    for row_index, source_row in enumerate(source_table.rows):
+        if source_shape.height:
+            target_table.rows[row_index].height = int(source_row.height / source_shape.height * h)
+        for column_index, source_cell in enumerate(source_row.cells):
+            copy_text_frame(source_cell.text_frame, target_table.cell(row_index, column_index).text_frame)
+
+
+def source_notes_text(slide) -> str:
+    try:
+        frame = slide.notes_slide.notes_text_frame
+        return frame.text.strip() if frame is not None else ""
+    except (AttributeError, NotImplementedError):
+        return ""
+
+
+def retemplate_slide(
+    source_slide,
+    target_slide,
+    source_prs: Presentation,
+    target_prs: Presentation,
+    slide_spec: dict[str, Any],
+    warnings: list[str],
+) -> int:
+    """Migrate editable source content into one actual target-template layout."""
+    source_title = source_slide.shapes.title
+    target_title = target_slide.shapes.title
+    if source_title is not None and source_title.text_frame.text.strip():
+        if target_title is not None:
+            copy_text_frame(source_title.text_frame, target_title.text_frame)
+        else:
+            x, y, w, h = scaled_shape_box(source_title, source_prs, target_prs)
+            copy_text_frame(source_title.text_frame, target_slide.shapes.add_textbox(x, y, w, h).text_frame)
+            warnings.append(f"Slide {slide_spec['slide_number']}: target layout has no title placeholder; used a positioned text box")
+
+    used_placeholders: set[int] = set()
+    target_placeholders = list(target_slide.placeholders)
+    body_types = {PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT}
+    skipped_placeholders = {PP_PLACEHOLDER.DATE, PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER}
+    for source_shape in source_slide.shapes:
+        if source_title is not None and source_shape._element is source_title._element:
+            continue
+        if source_shape.is_placeholder and source_shape.placeholder_format.type in skipped_placeholders:
+            continue
+        if getattr(source_shape, "has_text_frame", False) and source_shape.text_frame.text.strip():
+            target_shape = None
+            if source_shape.is_placeholder:
+                source_type = source_shape.placeholder_format.type
+                for candidate in target_placeholders:
+                    if candidate.placeholder_format.idx not in used_placeholders and candidate.placeholder_format.type == source_type:
+                        target_shape = candidate
+                        break
+            if target_shape is None:
+                for candidate in target_placeholders:
+                    if candidate.placeholder_format.idx not in used_placeholders and candidate.placeholder_format.type in body_types:
+                        target_shape = candidate
+                        break
+            if target_shape is None:
+                x, y, w, h = scaled_shape_box(source_shape, source_prs, target_prs)
+                target_shape = target_slide.shapes.add_textbox(x, y, w, h)
+            else:
+                used_placeholders.add(target_shape.placeholder_format.idx)
+            copy_text_frame(source_shape.text_frame, target_shape.text_frame)
+        elif getattr(source_shape, "has_table", False):
+            copy_source_table(source_shape, target_slide, source_prs, target_prs)
+        elif source_shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+            copy_source_picture(source_shape, target_slide, source_prs, target_prs, warnings)
+        elif source_shape.is_placeholder:
+            continue
+        else:
+            warnings.append(
+                f"Slide {slide_spec['slide_number']}: unsupported source object '{source_shape.name}' "
+                f"({source_shape.shape_type}); recreate it explicitly and verify completeness"
+            )
+
+    if slide_spec["body_box"] is not None:
+        body = next((shape for shape in target_slide.placeholders if shape.placeholder_format.type in body_types), None)
+        if body is None:
+            warnings.append(f"Slide {slide_spec['slide_number']}: body_box was requested but the target layout has no body placeholder")
+        else:
+            box = slide_spec["body_box"]
+            body.left = int(box["x"] * target_prs.slide_width)
+            body.top = int(box["y"] * target_prs.slide_height)
+            body.width = int(box["w"] * target_prs.slide_width)
+            body.height = int(box["h"] * target_prs.slide_height)
+
+    replacement_count, replacement_found = replace_text(target_slide, slide_spec["replacements"], warnings)
+    for replacement in slide_spec["replacements"]:
+        if replacement["find"] not in replacement_found:
+            warnings.append(f"Slide {slide_spec['slide_number']}: replacement target not found after migration: {replacement['find'][:60]}")
+    if slide_spec["title"]:
+        if target_title is not None:
+            set_shape_text(target_title, slide_spec["title"], bold=True)
+        else:
+            for shape in target_slide.shapes:
+                if getattr(shape, "has_text_frame", False) and source_title is not None and shape.text == source_title.text:
+                    set_shape_text(shape, slide_spec["title"], bold=True)
+                    break
+    if slide_spec["claim"] or slide_spec["bullets"]:
+        add_body(target_slide, target_prs, slide_spec)
+    add_images(target_slide, target_prs, slide_spec["images"], warnings)
+    if slide_spec["show_evidence"]:
+        add_evidence_footer(target_slide, target_prs, slide_spec["evidence"])
+    return replacement_count
+
+
 def replace_text(slide, replacements: list[dict[str, str]], warnings: list[str]) -> tuple[int, set[str]]:
     count = 0
     found: set[str] = set()
@@ -312,9 +473,13 @@ def replace_text(slide, replacements: list[dict[str, str]], warnings: list[str])
 
 def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    source_path = spec["template"] if spec["mode"] == "build" else spec["source_deck"]
+    retemplate = spec["mode"] == "edit" and spec["template"] is not None
+    source_path = spec["template"] if spec["mode"] == "build" or retemplate else spec["source_deck"]
+    source_deck_path = spec["source_deck"] if spec["mode"] == "edit" else None
+    original_source_hash = sha256(Path(source_deck_path)) if source_deck_path else None
+    source_prs = Presentation(source_deck_path) if retemplate else None
     prs = Presentation(source_path) if source_path else Presentation()
-    if spec["mode"] == "build" and spec["clear_template_slides"]:
+    if (spec["mode"] == "build" or retemplate) and spec["clear_template_slides"]:
         clear_slides(prs)
     warnings: list[str] = []
     change_rows: list[dict[str, Any]] = []
@@ -334,6 +499,22 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                 add_evidence_footer(slide, prs, slide_spec["evidence"])
             notes_status[str(i + 1)] = set_notes(slide, slide_spec["notes"])
             change_rows.append({"slide": i + 1, "action": "created", "layout": layout.name, "title": slide_spec["title"], "replacements": 0})
+    elif retemplate:
+        require(spec["clear_template_slides"], "cross-template edit requires clear_template_slides: true")
+        require(source_prs is not None, "cross-template edit requires a readable source_deck")
+        mapped_numbers = {slide_spec["slide_number"] for slide_spec in spec["slides"]}
+        expected_numbers = set(range(1, len(source_prs.slides) + 1))
+        require(mapped_numbers == expected_numbers, "cross-template edit requires exactly one target-layout mapping for every source slide; use build mode for intentional omissions")
+        for slide_spec in spec["slides"]:
+            number = slide_spec["slide_number"]
+            source_slide = source_prs.slides[number - 1]
+            layout = find_layout(prs, slide_spec["layout"])
+            slide = prs.slides.add_slide(layout)
+            replacement_count = retemplate_slide(source_slide, slide, source_prs, prs, slide_spec, warnings)
+            notes = slide_spec["notes"] or source_notes_text(source_slide)
+            notes_status[str(number)] = set_notes(slide, notes)
+            title = slide_spec["title"] or (source_slide.shapes.title.text if source_slide.shapes.title is not None else "")
+            change_rows.append({"slide": number, "action": "retemplated", "layout": layout.name, "title": title, "replacements": replacement_count})
     else:
         require(len(spec["slides"]) <= len(prs.slides), "more edit entries than existing slides")
         for slide_spec in spec["slides"]:
@@ -406,8 +587,10 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         "slide_count": len(reopened.slides),
         "slide_masters": len(reopened.slide_masters),
         "slide_layouts": [s.slide_layout.name for s in reopened.slides],
-        "source_deck_sha256": sha256(Path(source_path)) if source_path else None,
-        "source_deck_untouched": True,
+        "source_deck_sha256": original_source_hash or (sha256(Path(source_path)) if source_path else None),
+        "source_deck_untouched": sha256(Path(source_deck_path)) == original_source_hash if source_deck_path else True,
+        "target_template_sha256": sha256(Path(spec["template"])) if spec["template"] else None,
+        "cross_template_adaptation": retemplate,
         "notes_status": notes_status,
         "warnings": sorted(set(warnings + inspection["warnings"])),
         "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in outputs},
