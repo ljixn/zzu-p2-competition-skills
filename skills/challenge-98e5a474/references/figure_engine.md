@@ -10,7 +10,7 @@ python3 scripts/figure_engine.py build --spec /app/work/figure_spec.json --out /
 python3 scripts/figure_engine.py render-svg --svg /app/work/edited.svg --out /app/output --dpi 300
 ```
 
-Dependencies: Python 3, Matplotlib, NumPy and Pillow. `render-svg` additionally uses CairoSVG. No network access is used. If CairoSVG is unavailable, use the native builder or an actually available SVG renderer and record the limitation.
+Dependencies: Python 3, Matplotlib, NumPy and Pillow. `render-svg` and the source-preserving editor additionally use CairoSVG. No network access is used. If CairoSVG is unavailable, use the native builder or an actually available SVG renderer and record the limitation. For editing an input SVG, use `scripts/svg_editor.py` and `references/svg_editing.md`; `render-svg` alone does not apply or verify requested content changes.
 
 ## Shared fields
 
@@ -94,4 +94,4 @@ The builder writes:
 - `element_map.csv`: element/series/point to source mapping;
 - `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings.
 
-`status: exported` means only that structural validation and exports completed. The Agent must still open the PNG/PDF, inspect labels, arrows, overlaps, units, legend and data mapping, and state semantic/visual review separately in `result.json`. If source-preserving editing is requested, copy the original first, edit the copy, retain the original, and record exact changes.
+`status: exported` means only that structural validation and exports completed. The Agent must still open the PNG/PDF, inspect labels, arrows, overlaps, units, legend and data mapping, and state semantic/visual review separately in `result.json`. If source-preserving editing is requested, use the dedicated editor on a copy, retain the original, record exact changes with source anchors, and verify that the requested changes—not merely the exports—are present.
