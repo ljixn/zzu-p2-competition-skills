@@ -1,0 +1,16 @@
+{
+  "schema_version": "scientific-figure-spec/v1",
+  "kind": "chart",
+  "case_id": "synthetic-example-not-a-formal-case",
+  "title": "Synthetic chart example — not scientific data",
+  "canvas": {"width_in": 7, "height_in": 4.5, "dpi": 300},
+  "chart": {
+    "type": "bar",
+    "x": ["A", "B"],
+    "x_label": "Synthetic condition",
+    "y_label": "Synthetic response (a.u.)",
+    "series": [
+      {"name": "Synthetic series", "y": [1.0, 2.0], "source": {"file": "synthetic_data.csv", "locator": "synthetic rows 2–3, response column", "quote": "SYNTHETIC EXAMPLE"}}
+    ]
+  }
+}

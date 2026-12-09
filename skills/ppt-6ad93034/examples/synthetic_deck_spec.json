@@ -1,0 +1,9 @@
+{
+  "schema_version": "academic-deck-spec/v1",
+  "case_id": "synthetic-example-not-a-formal-case",
+  "mode": "edit",
+  "source_deck": "ACTUAL_STARTING_DECK.pptx",
+  "slides": [
+    {"slide_number": 1, "title": "Synthetic edited title", "replacements": [{"find": "OLD VALUE", "replace": "SOURCE-CHECKED VALUE"}], "notes": "Synthetic edit example; use actual evidence at runtime.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "supports": "Synthetic edit only"}]}
+  ]
+}

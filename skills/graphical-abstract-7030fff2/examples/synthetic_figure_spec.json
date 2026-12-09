@@ -1,0 +1,18 @@
+{
+  "schema_version": "scientific-figure-spec/v1",
+  "kind": "diagram",
+  "case_id": "synthetic-example-not-a-formal-case",
+  "title": "Synthetic graphical-abstract interface example — not scientific data",
+  "canvas": {"width_in": 10, "height_in": 4.5, "dpi": 300},
+  "nodes": [
+    {"id": "question", "label": "Research question", "x": 0.14, "y": 0.55, "w": 0.2, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic question", "quote": "SYNTHETIC EXAMPLE"}},
+    {"id": "method", "label": "Method", "x": 0.38, "y": 0.55, "w": 0.18, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic method", "quote": "SYNTHETIC EXAMPLE"}},
+    {"id": "result", "label": "Core result", "x": 0.62, "y": 0.55, "w": 0.18, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic result", "quote": "SYNTHETIC EXAMPLE"}},
+    {"id": "conclusion", "label": "Scoped conclusion", "x": 0.86, "y": 0.55, "w": 0.2, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic conclusion", "quote": "SYNTHETIC EXAMPLE"}}
+  ],
+  "edges": [
+    {"id": "q-m", "from": "question", "to": "method", "kind": "flow", "decorative": true},
+    {"id": "m-r", "from": "method", "to": "result", "kind": "flow", "decorative": true},
+    {"id": "r-c", "from": "result", "to": "conclusion", "kind": "flow", "decorative": true}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": "scientific-figure-spec/v1",
+  "kind": "diagram",
+  "case_id": "synthetic-example-not-a-formal-case",
+  "title": "Synthetic pathway interface example — not scientific data",
+  "canvas": {"width_in": 8, "height_in": 4.5, "dpi": 300},
+  "nodes": [
+    {"id": "A", "label": "Entity A", "x": 0.28, "y": 0.55, "w": 0.22, "h": 0.14, "source": {"file": "synthetic_material.md", "locator": "synthetic entity A", "quote": "SYNTHETIC EXAMPLE"}},
+    {"id": "B", "label": "Entity B", "x": 0.72, "y": 0.55, "w": 0.22, "h": 0.14, "source": {"file": "synthetic_material.md", "locator": "synthetic entity B", "quote": "SYNTHETIC EXAMPLE"}}
+  ],
+  "edges": [
+    {"id": "A-B", "from": "A", "to": "B", "kind": "inhibition", "label": "synthetic inhibition", "source": {"file": "synthetic_material.md", "locator": "synthetic relation A⊣B", "quote": "SYNTHETIC EXAMPLE"}}
+  ],
+  "legend": [{"label": "Inhibition", "kind": "inhibition"}]
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": "academic-deck-spec/v1",
+  "case_id": "synthetic-example-not-a-formal-case",
+  "mode": "build",
+  "template": "ACTUAL_TEMPLATE.pptx",
+  "clear_template_slides": true,
+  "title": "Synthetic template-adaptation example — not scientific data",
+  "audience": "Synthetic reviewers",
+  "duration_minutes": 2,
+  "max_slides": 2,
+  "slides": [
+    {"layout": "Title Slide", "title": "Synthetic paper title", "evidence_optional": true, "notes_optional": true},
+    {"layout": "Title and Content", "title": "Content assigned to an actual template layout", "claim": "Preserve the real master, layout and evidence mapping", "bullets": ["Keep images aspect-preserving and text readable"], "notes": "Synthetic interface example; inspect actual template layouts before use.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "supports": "Synthetic template-adaptation example"}]}
+  ]
+}
