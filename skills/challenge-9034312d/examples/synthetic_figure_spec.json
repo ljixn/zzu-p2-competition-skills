@@ -3,13 +3,27 @@
   "kind": "diagram",
   "case_id": "synthetic-example-not-a-formal-case",
   "title": "Synthetic apparatus interface example — not scientific data",
-  "canvas": {"width_in": 8, "height_in": 4.5, "dpi": 300},
+  "canvas": {"width_in": 9, "height_in": 5, "dpi": 300},
   "nodes": [
-    {"id": "inlet", "label": "Unit A", "x": 0.28, "y": 0.55, "w": 0.22, "h": 0.14, "source": {"file": "synthetic_material.md", "locator": "synthetic unit A", "quote": "SYNTHETIC EXAMPLE"}},
-    {"id": "reactor", "label": "Unit B", "x": 0.72, "y": 0.55, "w": 0.22, "h": 0.14, "source": {"file": "synthetic_material.md", "locator": "synthetic unit B", "quote": "SYNTHETIC EXAMPLE"}}
+    {
+      "id": "inlet", "label": "Synthetic tank A", "role": "vessel", "step": "1",
+      "x": 0.22, "y": 0.55, "w": 0.20, "h": 0.24,
+      "ports": [{"id": "out", "side": "right", "offset": 0.5}],
+      "source": {"file": "synthetic_material.md", "locator": "synthetic tank A and its out interface", "quote": "SYNTHETIC EXAMPLE"}
+    },
+    {
+      "id": "reactor", "label": "Synthetic reactor B", "role": "reactor", "step": "2",
+      "x": 0.72, "y": 0.55, "w": 0.22, "h": 0.24,
+      "ports": [{"id": "feed", "side": "left", "offset": 0.5}],
+      "source": {"file": "synthetic_material.md", "locator": "synthetic reactor B and its feed interface", "quote": "SYNTHETIC EXAMPLE"}
+    }
   ],
   "edges": [
-    {"id": "flow", "from": "inlet", "to": "reactor", "kind": "flow", "label": "synthetic flow", "source": {"file": "synthetic_material.md", "locator": "synthetic connection A→B", "quote": "SYNTHETIC EXAMPLE"}}
+    {
+      "id": "flow", "from": "inlet", "from_port": "out", "to": "reactor", "to_port": "feed",
+      "kind": "flow", "label": "synthetic flow",
+      "source": {"file": "synthetic_material.md", "locator": "synthetic connection A.out→B.feed", "quote": "SYNTHETIC EXAMPLE"}
+    }
   ],
   "legend": [{"label": "Material flow", "kind": "flow"}]
 }
