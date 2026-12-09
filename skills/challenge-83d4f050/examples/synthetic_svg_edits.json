@@ -1,0 +1,18 @@
+{
+  "schema_version": "source-preserving-svg-edit/v1",
+  "case_id": "synthetic-example-not-a-formal-case",
+  "edits": [
+    {
+      "op": "set_text",
+      "element_id": "node-label-A",
+      "map_element_id": "A",
+      "expected_old": "Entity A",
+      "new_text": "Entity A*",
+      "source": {
+        "file": "synthetic_material.md",
+        "locator": "synthetic edit instruction 1",
+        "quote": "SYNTHETIC EXAMPLE"
+      }
+    }
+  ]
+}

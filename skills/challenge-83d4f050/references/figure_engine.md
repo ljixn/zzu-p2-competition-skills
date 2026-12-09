@@ -47,7 +47,8 @@ Use `point_sources` for point-level table cells when available; otherwise the se
      "shape": "rect", "fill": "#F7F9FA", "source": {"file": "paper.pdf", "locator": "p. 3"}}
   ],
   "nodes": [
-    {"id": "A", "label": "Entity A", "x": 0.25, "y": 0.5, "w": 0.18, "h": 0.1,
+    {"id": "A", "label": "Entity A", "entity_type": "protein", "source_label": "Entity A",
+     "compartment": "cell", "placement": "inside", "x": 0.25, "y": 0.5, "w": 0.18, "h": 0.1,
      "shape": "rounded", "fill": "#EAF2F8", "font_size": 10, "wrap": 18,
      "source": {"file": "paper.pdf", "locator": "p. 3, Results"}}
   ],
@@ -59,7 +60,11 @@ Use `point_sources` for point-level table cells when available; otherwise the se
 }
 ```
 
-Coordinates are normalized to `[0,1]`, with `(0,0)` at the lower left. Shapes: `rounded`, `rect`, `ellipse`, `diamond`. Edge kinds: `activation`, `inhibition`, `binding`, `modification`, `transport`, `flow`, `dependency`. Activation/flow use arrows; inhibition uses a terminal T bar; binding has no arrowhead. Use `rad` for a curved branch or feedback edge, and optional `label_dx`/`label_dy` to move an edge label away from nodes or crossings. Group labels are placed at the group's lower-left interior. Set useful unique IDs because they become SVG group/element IDs.
+Every non-decorative biological node requires `entity_type` (for example `gene`, `transcript`, `protein`, `complex`, `family`, `cell_type`, `metabolite` or another source-faithful category). `source_label` preserves the material's wording when `label` is normalized for display. Optional `species`, `identifier`, `state` and `aliases` must be copied from evidence, not guessed from capitalization or a familiar pathway. Aliases are recorded, not automatically merged.
+
+For a localized node, set `compartment` to a group ID and `placement` to `inside` or `boundary`. `inside` requires the full node bounds to lie within a rect/rounded group. `boundary` requires the node to intersect the group boundary and is suitable for a membrane-spanning receptor drawn across a thin membrane group. Leave `compartment` empty when localization is unresolved and report that uncertainty instead of inventing a region. These checks detect geometric contradictions only; the Agent must still decide whether the biological assignment itself is supported.
+
+Coordinates are normalized to `[0,1]`, with `(0,0)` at the lower left. Shapes: `rounded`, `rect`, `ellipse`, `diamond`. Edge kinds: `activation`, `inhibition`, `binding`, `modification`, `transport`, `recruitment`, `flow`, `dependency`. Activation/flow use solid arrows; inhibition uses a solid terminal T bar; binding has no arrowhead; modification uses a dashed arrow; transport uses a dash-dot arrow; recruitment uses a long-dash/dotted open arrow; dependency uses a dotted filled arrow. The legend repeats these endpoint and linestyle distinctions rather than showing every relation as a plain line. Every non-decorative relation kind used in the diagram must have a corresponding legend entry. Modification, transport and recruitment edges require a nonempty label. Use edge labels for the exact modification (for example phosphorylation site or ubiquitination), transport direction and biological context supported by the source. Use `rad` for a curved branch or feedback edge, and optional `label_dx`/`label_dy` to move an edge label away from nodes or crossings. Group labels are placed at the group's lower-left interior. Set useful unique IDs because they become SVG group/element IDs.
 
 ## Chart fields
 
@@ -91,7 +96,7 @@ The builder writes:
 - `figure.svg`: editable text (`svg.fonttype=none`) and named element IDs;
 - `figure.pdf` and `figure.png` at the requested DPI;
 - `figure_spec.normalized.json`: normalized, JSON-safe input used for rendering;
-- `element_map.csv`: element/series/point to source mapping;
+- `element_map.csv`: element/series/point to source mapping; biological diagrams also include entity type, source label, species, identifier, state, aliases, compartment and placement;
 - `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings.
 
 `status: exported` means only that structural validation and exports completed. The Agent must still open the PNG/PDF, inspect labels, arrows, overlaps, units, legend and data mapping, and state semantic/visual review separately in `result.json`. If source-preserving editing is requested, copy the original first, edit the copy, retain the original, and record exact changes.

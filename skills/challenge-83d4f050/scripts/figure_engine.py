@@ -27,6 +27,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.lines import Line2D
+from matplotlib.legend_handler import HandlerLine2D
 from matplotlib.patches import Ellipse, FancyArrowPatch, FancyBboxPatch, Rectangle
 import numpy as np
 
@@ -37,7 +38,8 @@ EDGE_STYLES = {
     "inhibition": ("-", None, "solid"),
     "binding": ("-", None, "solid"),
     "modification": ("--", "-|>", "solid"),
-    "transport": ("--", "-|>", "solid"),
+    "transport": ("-.", "-|>", "solid"),
+    "recruitment": ((0, (5, 2, 1, 2)), "->", "solid"),
     "flow": ("-", "-|>", "solid"),
     "dependency": (":", "-|>", "solid"),
 }
@@ -47,6 +49,17 @@ FONT_CANDIDATES = [
     "Source Han Sans SC", "Microsoft YaHei", "SimHei",
     "WenQuanYi Zen Hei", "Arial", "DejaVu Sans", "Droid Sans Fallback",
 ]
+
+
+class TerminalEdgeLegendHandler(HandlerLine2D):
+    """Keep one semantic marker at the terminal end, not at both endpoints."""
+
+    def create_artists(self, *args: Any, **kwargs: Any) -> list[Any]:
+        artists = super().create_artists(*args, **kwargs)
+        for artist in artists:
+            if artist.get_marker() not in (None, "None", ""):
+                artist.set_markevery([-1])
+        return artists
 
 
 class SpecError(ValueError):
@@ -168,6 +181,27 @@ def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
     require(result["y"] - result["h"] / 2 >= 0 and result["y"] + result["h"] / 2 <= 1, f"{path}: node exceeds vertical canvas")
     require(result["shape"] in SHAPES, f"{path}.shape: unsupported {result['shape']}")
     require(5 <= result["font_size"] <= 40, f"{path}.font_size: expected 5..40")
+    if kind == "nodes":
+        entity_type = str(node.get("entity_type", "")).strip()
+        if decorative and not entity_type:
+            entity_type = "decorative"
+        require(bool(entity_type), f"{path}.entity_type: required (gene, transcript, protein, complex, family, cell type, metabolite, etc.)")
+        aliases = node.get("aliases", [])
+        require(isinstance(aliases, list) and all(isinstance(value, str) for value in aliases), f"{path}.aliases: expected an array of strings")
+        compartment = str(node.get("compartment", "")).strip()
+        placement = str(node.get("placement", "inside" if compartment else "")).strip()
+        require(bool(compartment) or not placement, f"{path}.placement: compartment is required when placement is set")
+        require(placement in {"", "inside", "boundary"}, f"{path}.placement: expected inside or boundary")
+        result.update({
+            "entity_type": entity_type,
+            "source_label": str(node.get("source_label", label)).strip() or label,
+            "species": str(node.get("species", "")).strip(),
+            "identifier": str(node.get("identifier", "")).strip(),
+            "state": str(node.get("state", "")).strip(),
+            "aliases": [value.strip() for value in aliases if value.strip()],
+            "compartment": compartment,
+            "placement": placement,
+        })
     return result
 
 
@@ -179,6 +213,29 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
     ids = [n["id"] for n in nodes + groups]
     require(len(ids) == len(set(ids)), "node/group ids must be unique")
     node_ids = {n["id"] for n in nodes}
+    group_by_id = {group["id"]: group for group in groups}
+    for node in nodes:
+        compartment = node["compartment"]
+        if not compartment:
+            continue
+        path = f"node {node['id']}"
+        require(compartment in group_by_id, f"{path}.compartment: unknown group {compartment}")
+        group = group_by_id[compartment]
+        require(group["shape"] in {"rect", "rounded"}, f"{path}.compartment: geometric validation supports rect/rounded groups")
+        gx0, gx1 = group["x"] - group["w"] / 2, group["x"] + group["w"] / 2
+        gy0, gy1 = group["y"] - group["h"] / 2, group["y"] + group["h"] / 2
+        nx0, nx1 = node["x"] - node["w"] / 2, node["x"] + node["w"] / 2
+        ny0, ny1 = node["y"] - node["h"] / 2, node["y"] + node["h"] / 2
+        tolerance = 1e-9
+        if node["placement"] == "inside":
+            require(nx0 >= gx0 - tolerance and nx1 <= gx1 + tolerance and ny0 >= gy0 - tolerance and ny1 <= gy1 + tolerance,
+                    f"{path}: node bounds must lie inside compartment {compartment}")
+        else:
+            center_within_expanded = gx0 - node["w"] / 2 <= node["x"] <= gx1 + node["w"] / 2 and gy0 - node["h"] / 2 <= node["y"] <= gy1 + node["h"] / 2
+            touches_vertical = (abs(node["x"] - gx0) <= node["w"] / 2 + tolerance or abs(node["x"] - gx1) <= node["w"] / 2 + tolerance) and gy0 <= node["y"] <= gy1
+            touches_horizontal = (abs(node["y"] - gy0) <= node["h"] / 2 + tolerance or abs(node["y"] - gy1) <= node["h"] / 2 + tolerance) and gx0 <= node["x"] <= gx1
+            require(center_within_expanded and (touches_vertical or touches_horizontal),
+                    f"{path}: boundary node must intersect the membrane/compartment boundary; do not place it wholly inside another region")
     edges: list[dict[str, Any]] = []
     for i, edge in enumerate(spec.get("edges", [])):
         path = f"edges[{i}]"
@@ -191,12 +248,15 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
         require(dst in node_ids, f"{path}.to: unknown node {dst}")
         kind = str(edge.get("kind", "flow"))
         require(kind in EDGE_STYLES, f"{path}.kind: unsupported {kind}")
+        label = str(edge.get("label", "")).strip()
+        if kind in {"modification", "transport", "recruitment"} and edge.get("decorative", False) is not True:
+            require(bool(label), f"{path}.label: state the specific modification, transport direction or recruitment relation")
         edges.append({
             "id": edge_id,
             "from": src,
             "to": dst,
             "kind": kind,
-            "label": str(edge.get("label", "")).strip(),
+            "label": label,
             "color": str(edge.get("color", "#1F2933")),
             "linewidth": finite_number(edge.get("linewidth", 1.6), f"{path}.linewidth"),
             "rad": finite_number(edge.get("rad", 0), f"{path}.rad"),
@@ -215,6 +275,10 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
         require(bool(label), f"legend[{i}].label: required")
         require(kind in EDGE_STYLES or kind == "node", f"legend[{i}].kind: unsupported")
         legend.append({"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))})
+    used_edge_kinds = {edge["kind"] for edge in edges if not edge["decorative"]}
+    legend_edge_kinds = {item["kind"] for item in legend if item["kind"] != "node"}
+    missing_legend = sorted(used_edge_kinds - legend_edge_kinds)
+    require(not missing_legend, "legend missing relation kind(s): " + ", ".join(missing_legend))
     result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
     return result
 
@@ -411,7 +475,10 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
             dx, dy = end[0] - start[0], end[1] - start[1]
             length = math.hypot(dx, dy) or 1
             px, py = -dy / length * 0.009, dx / length * 0.009
-            bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=3)
+            # Draw the terminal bar above node patches. At the old zorder=3 the
+            # target node (zorder=4) could hide the bar and make inhibition look
+            # like an undirected binding edge.
+            bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=6, solid_capstyle="butt")
             bar.set_gid("edge-inhibition-bar-" + edge["id"])
             ax.add_line(bar)
         if edge["label"]:
@@ -429,9 +496,23 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
                 handle = Rectangle((0, 0), 1, 1, facecolor=item["color"], edgecolor="#1F2933", label=item["label"])
             else:
                 linestyle, _, _ = EDGE_STYLES[item["kind"]]
-                handle = Line2D([0], [0], color=item["color"], linestyle=linestyle, linewidth=1.8, label=item["label"])
+                # A plain Line2D loses the semantic endpoint. Keep the same
+                # arrow/T distinction in the legend as in the pathway itself.
+                marker = None
+                markersize = 0
+                if item["kind"] == "inhibition":
+                    marker, markersize = "|", 12
+                elif item["kind"] != "binding":
+                    marker, markersize = ">", 7
+                handle = Line2D(
+                    [0, 1], [0, 0], color=item["color"], linestyle=linestyle,
+                    linewidth=1.8, marker=marker, markevery=[1],
+                    markersize=markersize, markeredgewidth=1.8,
+                    markerfacecolor="white" if item["kind"] == "recruitment" else item["color"],
+                    label=item["label"],
+                )
             handles.append(handle)
-        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=8.5)
+        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=8.5, handler_map={Line2D: TerminalEdgeLegendHandler(numpoints=2)})
         legend.set_gid("figure-legend")
     if spec["notes"]:
         note = ax.text(0.01, 0.01, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
@@ -439,13 +520,13 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     rows = []
     for group in spec["groups"]:
         file_value, locator, quote = anchor_text(group["source"])
-        rows.append({"element_id": group["id"], "element_type": "group", "label": group["label"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
+        rows.append({"element_id": group["id"], "element_type": "group", "label": group["label"], "entity_type": "compartment", "source_label": group["label"], "species": "", "identifier": "", "state": "", "aliases": "", "compartment": "", "placement": "", "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
     for node in spec["nodes"]:
         file_value, locator, quote = anchor_text(node["source"])
-        rows.append({"element_id": node["id"], "element_type": "node", "label": node["label"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
+        rows.append({"element_id": node["id"], "element_type": "node", "label": node["label"], "entity_type": node["entity_type"], "source_label": node["source_label"], "species": node["species"], "identifier": node["identifier"], "state": node["state"], "aliases": "|".join(node["aliases"]), "compartment": node["compartment"], "placement": node["placement"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
     for edge in spec["edges"]:
         file_value, locator, quote = anchor_text(edge["source"])
-        rows.append({"element_id": edge["id"], "element_type": edge["kind"], "label": edge["label"] or f"{edge['from']}→{edge['to']}", "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
+        rows.append({"element_id": edge["id"], "element_type": edge["kind"], "label": edge["label"] or f"{edge['from']}→{edge['to']}", "entity_type": "", "source_label": "", "species": "", "identifier": "", "state": "", "aliases": "", "compartment": "", "placement": "", "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
     return fig, rows, family, warnings
 
 
@@ -526,7 +607,10 @@ def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, li
 
 
 def write_rows(path: Path, rows: list[dict[str, Any]]) -> None:
-    fields = ["element_id", "element_type", "label", "source_file", "source_locator", "source_quote", "series", "data_index", "x", "y"]
+    fields = ["element_id", "element_type", "label"]
+    if rows and "entity_type" in rows[0]:
+        fields += ["entity_type", "source_label", "species", "identifier", "state", "aliases", "compartment", "placement"]
+    fields += ["source_file", "source_locator", "source_quote", "series", "data_index", "x", "y"]
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
