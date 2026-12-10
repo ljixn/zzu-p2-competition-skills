@@ -61,6 +61,8 @@ Minimal synthetic schema example:
 
 Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
 
+When a slide has body text and images but no explicit `body_box`, the builder starts from the actual template body placeholder and reserves the specified image rectangles, selecting a remaining readable body region. An explicit `body_box` is always honored. If no body region of at least 1.8 × 0.8 inches remains, the build fails with an error instead of covering text. Automatic avoidance changes geometry, not content; always inspect the saved slide PNG for wrapping, readability and other collisions.
+
 ## Source-preserving edit mode
 
 ```json

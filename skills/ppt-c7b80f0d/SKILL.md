@@ -34,7 +34,7 @@ python3 "$SKILL_ROOT/scripts/deck_engine.py" build --spec /app/work/deck_spec.js
 python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 ```
 
-新建模式保留模板母版、版式和主题；若案例要求改编起始 deck，使用 `mode: edit` 和 `source_deck`，不要清空原稿。输出还包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。
+新建模式保留模板母版、版式和主题；若案例要求改编起始 deck，使用 `mode: edit` 和 `source_deck`，不要清空原稿。图文同页时可显式设置 `body_box`；缺省时构建器会从实际正文占位符扣除图片区域，空间不足则明确失败。自动避让后仍须检查实际渲染。输出还包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。
 
 ## 4. 保存后逐页复核
 

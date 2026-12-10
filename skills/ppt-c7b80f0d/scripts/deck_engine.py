@@ -222,12 +222,68 @@ def set_notes(slide, notes: str) -> str:
         return "unavailable"
 
 
+def box_score(box: dict[str, float], prs: Presentation) -> float:
+    """Prefer usable area, penalizing regions too narrow or short for body text."""
+    width_inches = box["w"] * prs.slide_width / Inches(1)
+    height_inches = box["h"] * prs.slide_height / Inches(1)
+    return box["w"] * box["h"] * min(1.0, width_inches / 4.0) * min(1.0, height_inches / 1.5)
+
+
+def subtract_image_box(box: dict[str, float], image_box: dict[str, float], gap: float = 0.02) -> list[dict[str, float]]:
+    """Return rectangular body regions outside one expanded image box."""
+    right = box["x"] + box["w"]
+    bottom = box["y"] + box["h"]
+    image_right = image_box["x"] + image_box["w"]
+    image_bottom = image_box["y"] + image_box["h"]
+    if image_right + gap <= box["x"] or image_box["x"] - gap >= right or image_bottom + gap <= box["y"] or image_box["y"] - gap >= bottom:
+        return [box]
+    candidates = [
+        {"x": box["x"], "y": box["y"], "w": image_box["x"] - gap - box["x"], "h": box["h"]},
+        {"x": image_right + gap, "y": box["y"], "w": right - image_right - gap, "h": box["h"]},
+        {"x": box["x"], "y": box["y"], "w": box["w"], "h": image_box["y"] - gap - box["y"]},
+        {"x": box["x"], "y": image_bottom + gap, "w": box["w"], "h": bottom - image_bottom - gap},
+    ]
+    return [candidate for candidate in candidates if candidate["w"] > 0 and candidate["h"] > 0]
+
+
+def automatic_body_box(body, prs: Presentation, spec: dict[str, Any]) -> dict[str, float] | None:
+    """Reserve image areas only when the caller has not explicitly placed the body."""
+    if spec["body_box"] is not None or not spec["images"] or not (spec["claim"] or spec["bullets"]):
+        return None
+    if body is None:
+        initial = {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
+    else:
+        initial = {
+            "x": body.left / prs.slide_width,
+            "y": body.top / prs.slide_height,
+            "w": body.width / prs.slide_width,
+            "h": body.height / prs.slide_height,
+        }
+    regions = [initial]
+    for image in spec["images"]:
+        regions = [piece for region in regions for piece in subtract_image_box(region, image["box"])]
+        # Bound combinatorial growth for multi-image slides while retaining the
+        # largest readable candidates at every step.
+        unique = {(round(r["x"], 6), round(r["y"], 6), round(r["w"], 6), round(r["h"], 6)): r for r in regions}
+        regions = sorted(unique.values(), key=lambda r: box_score(r, prs), reverse=True)[:32]
+    usable = [
+        region for region in regions
+        if region["w"] * prs.slide_width >= Inches(1.8) and region["h"] * prs.slide_height >= Inches(0.8)
+    ]
+    require(bool(usable), "images leave no usable body area; adjust image boxes or set an explicit body_box")
+    best = max(usable, key=lambda region: (box_score(region, prs), region["w"], region["h"], -region["y"], -region["x"]))
+    if all(abs(best[key] - initial[key]) < 1e-9 for key in ("x", "y", "w", "h")):
+        return None
+    return best
+
+
 def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
     body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
-    box = spec["body_box"] or {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
+    automatic_box = automatic_body_box(body, prs, spec)
+    box = spec["body_box"] or automatic_box or {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
     if body is None:
         body = slide.shapes.add_textbox(int(box["x"] * prs.slide_width), int(box["y"] * prs.slide_height), int(box["w"] * prs.slide_width), int(box["h"] * prs.slide_height))
-    elif spec["body_box"] is not None:
+    elif spec["body_box"] is not None or automatic_box is not None:
         body.left = int(box["x"] * prs.slide_width)
         body.top = int(box["y"] * prs.slide_height)
         body.width = int(box["w"] * prs.slide_width)
