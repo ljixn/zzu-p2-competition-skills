@@ -2,16 +2,20 @@
 
 ## 好任务
 
-把论文转成学术汇报时，难点是围绕研究贡献重组页序，而不是把摘要和正文逐段搬入文本框。本作品针对页级主张与论文图表错配、数字和单位被改写、备注缺失、模板破坏及导出后版面失效等可观察问题。
+把论文转成学术汇报时，难点是围绕研究贡献重组页序，而不是把摘要和正文逐段搬入文本框。本作品针对页级主张与论文图表错配、数字和单位被改写、原图来源丢失、备注缺失、模板破坏及导出后版面失效等可观察问题。
 
 ## 好作品
 
-Skill 先读取实际 `case.json`、论文、模板和输出合同，形成带页级证据与非重复讲解备注的 `deck_spec.json`，再用 `scripts/deck_engine.py` 在真实模板中生成可编辑 PPTX。输出包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv`，并由 `scripts/render_deck.py` 实际生成 PDF 和逐页 PNG。使用与合成接口示例见 `examples/synthetic_deck_spec.json` 和 `references/deck_engine.md`。
+Skill 先读取实际 `case.json`、论文、模板和输出合同。新增的 `scripts/paper_intake.py` 对真实 PDF 建立页码文本和图表标题候选，按页渲染供 Agent 核对，再将人工查看确认的原图／原表裁剪为带 PDF 哈希、页码、图注候选 ID 和裁剪框的资产。正文引用候选与图注候选分开标记，未知页码、无文本层和越界裁剪均须显式处理。
 
-适用条件是运行环境提供 Python、`python-pptx`、Pillow、LibreOffice 与 Poppler。缺材料、缺模板、依赖失败和部分完成均须如实记录，不能用预制答案代替运行。
+Agent 据此形成带页级证据与非重复讲解备注的 `deck_spec.json`，再用 `scripts/deck_engine.py` 在真实模板中生成可编辑 PPTX。输出包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv`、来源与资产清单，并由 `scripts/render_deck.py` 实际生成 PDF 和逐页 PNG。完整调用见 `SKILL.md`、`references/paper_intake.md`、`references/deck_engine.md` 和合成接口示例。
+
+适用条件是运行环境提供 Python、`python-pptx`、Pillow、LibreOffice 与 Poppler。缺材料、缺模板、依赖失败和部分完成均须如实记录，不能用预制答案代替运行。扫描 PDF 需先使用环境提供的 OCR；裁剪图仍属位图，不能宣称原始数据或公式已可编辑。
 
 ## 好效果
 
-本地合成 A/B 使用相同 deck 规格、图片和工具权限。最小基线与候选均为 3 页；候选将内容页备注由 0/2 提高到 2/2，证据映射由 0 行提高到 3 行，保存后两页内容页均使用合成模板的 `SYNTHETIC TEMPLATE LAYOUT`，图片/源宽高比由 0.6321 修正为 1.0000。候选实际完成 PPTX 保存后重开及 PDF/三页 PNG 渲染，逐页查看未发现关键遮挡、乱码或图片变形。
+在公开论文 *Attention Is All You Need* 的 15 页真实 PDF 上，intake 生成 15 页文本索引、9 个图注候选和 1 个正文引用候选；后者被正确标记并禁止直接裁剪。经页面图人工确认，候选形成 Figure 1 与 Table 2 两个来源绑定资产。
 
-候选构建耗时由 629 ms 增至 1304 ms；渲染为 4103 ms 与 4024 ms，不能据此宣称渲染加速。这些是本地合成技术对照，不是官方基础 Agent 成绩或隐藏案例增分证明。
+本地公开论文 A/B 使用相同模板、5 页叙事和页面文字。父基线手工路径未加入原图，候选路径加入上述 2 个原始图表，`evidence_map.csv` 由 4 行增至 6 行，图号、模型变体及 BLEU 数值可在页面直接核对。两边均完成 PPTX 保存后重开和 5 页 PDF/PNG 渲染；候选逐页查看未发现关键遮挡、乱码、图片变形或证据页脚冲突。既有构建器未改动，相同规格的父／候选 PPTX 解压内容完全一致，候选重复构建亦一致。
+
+顺序实测中，候选 intake 耗时 8.984 s；基线与候选构建分别为 1.082 s 和 1.214 s，渲染分别为 4.144 s 和 4.579 s。候选增加了预处理及少量生成开销，不据此宣称效率提升。这些是本地公开论文能力对照，不是官方基础 Agent 成绩、隐藏案例结果或具体增分预测。
