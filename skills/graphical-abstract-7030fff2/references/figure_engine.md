@@ -1,6 +1,6 @@
 # Scientific figure engine contract
 
-`figure_engine.py` turns an Agent-authored, source-bound JSON specification into editable SVG, PDF and PNG files. It supports single-page graphical abstracts composed of scientific diagrams, actual data charts and source-bound scoped text, as well as standalone diagrams and charts. The Agent remains responsible for reading the actual case, extracting facts, choosing a faithful layout, and inspecting the rendered image.
+`figure_engine.py` turns an Agent-authored, source-bound JSON specification into editable SVG, PDF and PNG files. It supports scientific diagrams and common data charts. The Agent remains responsible for reading the actual case, extracting facts, choosing a faithful layout, and inspecting the rendered image.
 
 ## Commands
 
@@ -12,12 +12,14 @@ python3 scripts/figure_engine.py render-svg --svg /app/work/edited.svg --out /ap
 
 Dependencies: Python 3, Matplotlib, NumPy and Pillow. `render-svg` additionally uses CairoSVG. No network access is used. If CairoSVG is unavailable, use the native builder or an actually available SVG renderer and record the limitation.
 
+`render-svg` preserves the edited source as `figure.svg` in the output directory, byte-identical to the input SVG, in addition to PDF/PNG and the technical report. If the input already is that output path, it is left in place rather than copied onto itself. The report records the source hash, editable-source delivery/preservation and all three artifact hashes.
+
 ## Shared fields
 
 ```json
 {
   "schema_version": "scientific-figure-spec/v1",
-  "kind": "graphical_abstract",
+  "kind": "diagram",
   "case_id": "read-from-case.json",
   "title": "Source-faithful title",
   "canvas": {"width_in": 12, "height_in": 7, "dpi": 300, "background": "#FFFFFF"},
@@ -37,30 +39,6 @@ Every scientific node, group, edge, series or heatmap requires a source anchor u
 ```
 
 Use `point_sources` for point-level table cells when available; otherwise the series-level `locator` must identify the exact row/column range. A missing numeric value is JSON `null`; it is reported and retained as a gap, not silently converted to zero.
-
-## Single-page graphical abstract
-
-Use `kind: graphical_abstract` to keep the research question, method route, core result and scoped conclusion in one editable figure. `panels` is an ordered array; `reading_order` lists every panel ID exactly once in the intended reading sequence. Each panel has:
-
-```json
-{
-  "id": "result",
-  "role": "result",
-  "label": "C",
-  "title": "Core result",
-  "kind": "chart",
-  "rect": [0.05, 0.12, 0.55, 0.34],
-  "chart": {"type": "bar", "x": ["Control", "Treatment"], "series": []}
-}
-```
-
-- `role`: `question`, `method`, `result`, `conclusion` or `other`. Multiple panels may share a role when the source requires it.
-- `rect`: `[left, bottom, width, height]` in figure-normalized coordinates. Panel rectangles must not overlap. Reserve space for the overall title, panel headings, axis labels, legends and notes; inspect the actual export for collisions outside those rectangles.
-- `kind: diagram`: provide `diagram` with the standalone `nodes`, `groups`, `edges` and optional `legend` fields below. Node coordinates remain local to that panel.
-- `kind: chart`: provide `chart` with actual source values and the standalone chart fields below. The chart is rendered inside the single-page figure, not exported as a disconnected result.
-- `kind: text`: provide source-faithful `text`, `font_size`, `wrap` and a required panel-level `source`. This is intended for a concise question or scope-preserving conclusion, not a paragraph copied indiscriminately from the paper.
-
-Every panel diagram/chart retains its element-level source requirements. Composite SVG elements and source-row `element_id` values carry a unique panel scope; rows also include `panel_id`, `panel_role` and `reading_index`. Keep panel letters and titles navigational; scientific assertions belong in sourced nodes, data or scoped text rather than unsourced headings. The technical report records panel kinds, reading order and four-role coverage; these records describe the composition and do not replace semantic review. The complete `examples/synthetic_figure_spec.json` demonstrates all three panel kinds with explicitly synthetic values.
 
 ## Diagram fields
 
@@ -115,7 +93,7 @@ The builder writes:
 - `figure.svg`: editable text (`svg.fonttype=none`) and named element IDs;
 - `figure.pdf` and `figure.png` at the requested DPI;
 - `figure_spec.normalized.json`: normalized, JSON-safe input used for rendering;
-- `element_map.csv`: element/series/point to source mapping, with panel identity and reading index for composite figures;
-- `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings; composite figures also record panel roles and reading order.
+- `element_map.csv`: element/series/point to source mapping;
+- `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings.
 
 `status: exported` means only that structural validation and exports completed. The Agent must still open the PNG/PDF, inspect labels, arrows, overlaps, units, legend and data mapping, and state semantic/visual review separately in `result.json`. If source-preserving editing is requested, copy the original first, edit the copy, retain the original, and record exact changes.
