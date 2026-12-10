@@ -47,19 +47,13 @@ Use `point_sources` for point-level table cells when available; otherwise the se
      "shape": "rect", "fill": "#F7F9FA", "source": {"file": "paper.pdf", "locator": "p. 3"}}
   ],
   "nodes": [
-    {"id": "A", "label": "Feed tank A", "role": "vessel", "step": "1",
-     "x": 0.25, "y": 0.5, "w": 0.18, "h": 0.16,
+    {"id": "A", "label": "Entity A", "x": 0.25, "y": 0.5, "w": 0.18, "h": 0.1,
      "shape": "rounded", "fill": "#EAF2F8", "font_size": 10, "wrap": 18,
-     "ports": [{"id": "out", "side": "right", "offset": 0.5, "label": "feed"}],
-     "source": {"file": "paper.pdf", "locator": "p. 3, apparatus description"}},
-    {"id": "B", "label": "Reactor B", "role": "reactor", "x": 0.75, "y": 0.7, "w": 0.18, "h": 0.16,
-     "ports": [{"id": "in", "side": "left", "offset": 0.5}],
-     "source": {"file": "paper.pdf", "locator": "p. 3, apparatus description"}}
+     "source": {"file": "paper.pdf", "locator": "p. 3, Results"}}
   ],
   "edges": [
-    {"id": "A-B", "from": "A", "from_port": "out", "to": "B", "to_port": "in",
-     "kind": "flow", "label": "feed", "via": [[0.4, 0.5], [0.4, 0.7]],
-     "source": {"file": "paper.pdf", "locator": "p. 3, connection sentence"}}
+    {"id": "A-B", "from": "A", "to": "B", "kind": "activation", "label": "context",
+     "rad": 0, "source": {"file": "paper.pdf", "locator": "p. 3, sentence 2"}}
   ],
   "legend": [{"label": "Activation", "kind": "activation"}]
 }
@@ -67,14 +61,21 @@ Use `point_sources` for point-level table cells when available; otherwise the se
 
 Coordinates are normalized to `[0,1]`, with `(0,0)` at the lower left. Shapes: `rounded`, `rect`, `ellipse`, `diamond`. Edge kinds: `activation`, `inhibition`, `binding`, `modification`, `transport`, `flow`, `dependency`. Activation/flow use arrows; inhibition uses a terminal T bar; binding has no arrowhead. Use `rad` for a curved branch or feedback edge, and optional `label_dx`/`label_dy` to move an edge label away from nodes or crossings. Group labels are placed at the group's lower-left interior. Set useful unique IDs because they become SVG group/element IDs.
 
-Apparatus and route semantics remain optional so legacy generic diagrams still build:
+### Opt-in source-layer layout
 
-- `role`: source-supported `generic` (default), `stage`, `vessel`, `reactor`, `pump`, `valve`, `instrument`, `heat_exchanger`, `column`, `filter`, `input`, `output` or `waste`. Common aliases such as `tank`, `bioreactor`, `sensor`, `detector`, `controller`, `separator`, `source`, `sink` and `product` normalize to these roles. Use `generic` when the equipment type is unclear; the role must not add an unsupported scientific claim.
-- `step`: exact source operation/stage identifier, for example `1`, `2a` or `S3`. It is rendered as an editable badge. Leave it empty when the source has no identifier; do not infer a new sequence.
-- `ports`: an optional array of `{id, side, offset, label?}`. `side` is `left`, `right`, `top` or `bottom`; `offset` runs from 0 to 1 along that side. Give each port a node-local unique ID. Edges reference ports through `from_port` and `to_port`; unknown IDs fail validation. Ports inherit the owning node's source anchor and appear in `element_map.csv`.
-- `via`: an optional array of normalized `[x,y]` waypoints for the *visual route of an existing edge*. Use it to separate recycle, split and bypass lines from the forward train or other units. Waypoints are layout information, not evidence for additional scientific relations. With `via`, the edge label is placed on the longest segment and can then be adjusted with `label_dx`/`label_dy`.
+For a new process, apparatus train or technical route with source-defined stage order, geometry can be derived instead of hand-assigning every coordinate:
 
-Port IDs, role labels and step badges have independent SVG IDs. Port markers identify actual endpoints; dense port labels may be omitted while retaining the machine-readable port mapping. Do not place ports or waypoints solely from a domain prior when the supplied material leaves the interface unstated.
+```json
+"layout": {
+  "mode": "layers",
+  "direction": "LR",
+  "layers": [["feed"], ["prepare", "control"], ["reactor"], ["product", "waste"]]
+}
+```
+
+Each layer is a non-empty array of node IDs. Layers run left to right; nodes within a layer are parallel and are stacked in their supplied order. The layers must include every node exactly once and contain no unknown or duplicate IDs. Omit `x`, `y`, `w` and `h`: the engine calculates them and adds deterministic geometry to `figure_spec.normalized.json`. Mixed Latin/CJK labels are measured with the selected font, requested font size and physical canvas dimensions before wrapping and node-height calculation. The top-level order in normalized `nodes` follows the layers. Node IDs, source anchors, `from`/`to`, edge kinds, explicit labels and `rad` retain their original meanings. Layers control placement only and are not scientific evidence for a connection.
+
+The automatic layout is intended for clean flow orientations, not dense spatial assembly drawings. Keep each layer small enough for the chosen canvas. If its actual text cannot fit within the reserved height, validation asks for shorter text, a taller canvas or explicit geometry rather than silently shrinking or overflowing the text. When a layered diagram has both `notes` and `legend`, all note text is retained and measured into a wrapped left-footer region, while the legend occupies a separate lower-right region. Use explicit coordinates for geometry that must represent physical placement. Existing specifications without `layout` follow the original coordinate path unchanged.
 
 ## Chart fields
 
@@ -107,6 +108,6 @@ The builder writes:
 - `figure.pdf` and `figure.png` at the requested DPI;
 - `figure_spec.normalized.json`: normalized, JSON-safe input used for rendering;
 - `element_map.csv`: element/series/point to source mapping;
-- `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings. Diagram reports also count role-bearing nodes, source-numbered steps, explicit ports and waypoint edges so the requested semantics can be checked against the normalized specification and actual preview.
+- `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings.
 
 `status: exported` means only that structural validation and exports completed. The Agent must still open the PNG/PDF, inspect labels, arrows, overlaps, units, legend and data mapping, and state semantic/visual review separately in `result.json`. If source-preserving editing is requested, copy the original first, edit the copy, retain the original, and record exact changes.

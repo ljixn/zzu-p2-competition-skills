@@ -27,8 +27,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.lines import Line2D
-from matplotlib.patches import Circle, Ellipse, FancyArrowPatch, FancyBboxPatch, PathPatch, Polygon, Rectangle
-from matplotlib.path import Path as MplPath
+from matplotlib.patches import Ellipse, FancyArrowPatch, FancyBboxPatch, Rectangle
+from matplotlib.textpath import TextPath
 import numpy as np
 
 SCHEMA_VERSION = "scientific-figure-spec/v1"
@@ -43,18 +43,6 @@ EDGE_STYLES = {
     "dependency": (":", "-|>", "solid"),
 }
 SHAPES = {"rounded", "rect", "ellipse", "diamond"}
-APPARATUS_ROLES = {
-    "generic", "stage", "vessel", "reactor", "pump", "valve", "instrument",
-    "heat_exchanger", "column", "filter", "input", "output", "waste",
-}
-ROLE_ALIASES = {
-    "tank": "vessel", "reservoir": "vessel", "store": "vessel",
-    "mixer": "reactor", "bioreactor": "reactor",
-    "sensor": "instrument", "detector": "instrument", "controller": "instrument",
-    "separator": "filter", "membrane": "filter", "heat-exchanger": "heat_exchanger",
-    "source": "input", "sink": "output", "product": "output",
-}
-PORT_SIDES = {"left", "right", "top", "bottom"}
 FONT_CANDIDATES = [
     "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK HK",
     "Source Han Sans SC", "Microsoft YaHei", "SimHei",
@@ -124,6 +112,120 @@ def wrap_label(label: str, width: int | None) -> str:
     return "\n".join(textwrap.wrap(label, width=width, break_long_words=False, break_on_hyphens=False))
 
 
+def measured_text_width(text: str, font_size: float, font_family: str) -> float:
+    if not text:
+        return 0.0
+    prop = font_manager.FontProperties(family=font_family, size=font_size)
+    return float(TextPath((0, 0), text, size=font_size, prop=prop).get_extents().width)
+
+
+def split_measured_token(token: str, width_points: float, font_size: float, font_family: str) -> list[str]:
+    """Split an over-wide unspaced token, preferring a hyphen break when possible."""
+    parts: list[str] = []
+    current = ""
+    for char in token:
+        candidate = current + char
+        if current and measured_text_width(candidate, font_size, font_family) > width_points:
+            if "-" in current:
+                split = current.rindex("-") + 1
+                char = current[split:] + char
+                current = current[:split]
+            parts.append(current.strip())
+            current = ""
+        current += char
+    if current.strip():
+        parts.append(current.strip())
+    return parts
+
+
+def wrap_layer_label(label: str, width_points: float, font_size: float, font_family: str) -> str:
+    """Fit mixed Latin/CJK labels using the actual selected font and canvas geometry."""
+    output: list[str] = []
+    for source_line in str(label).splitlines() or [""]:
+        tokens = re.findall(r"[A-Za-z0-9]+(?:[-–][A-Za-z0-9]+)*|\s+|.", source_line)
+        current = ""
+        for token in tokens:
+            if token.isspace():
+                if current:
+                    current += " "
+                continue
+            candidate = current + token
+            if measured_text_width(candidate, font_size, font_family) <= width_points:
+                current = candidate
+                continue
+            if current.strip():
+                output.append(current.strip())
+            if measured_text_width(token, font_size, font_family) > width_points:
+                output.extend(split_measured_token(token, width_points, font_size, font_family)[:-1])
+                current = split_measured_token(token, width_points, font_size, font_family)[-1]
+            else:
+                current = token
+        if current.strip():
+            output.append(current.strip())
+    return "\n".join(output)
+
+
+def fit_layer_text(node: dict[str, Any], node_width: float, canvas: dict[str, Any], font_family: str) -> tuple[str, float]:
+    font_size = finite_number(node.get("font_size", 10), "auto-layout font_size")
+    canvas_width = finite_number(canvas.get("width_in", 12), "canvas.width_in")
+    canvas_height = finite_number(canvas.get("height_in", 7), "canvas.height_in")
+    axes_width = plt.rcParams["figure.subplot.right"] - plt.rcParams["figure.subplot.left"]
+    axes_height = plt.rcParams["figure.subplot.top"] - plt.rcParams["figure.subplot.bottom"]
+    usable_width_points = max(24.0, node_width * canvas_width * axes_width * 72 - 14.0)
+    label = wrap_layer_label(str(node.get("label", "")), usable_width_points, font_size, font_family)
+    line_count = max(1, label.count("\n") + 1)
+    height = max(0.10, (line_count * font_size * 1.35 + 12.0) / (canvas_height * axes_height * 72.0))
+    return label, height
+
+
+def apply_layer_layout(spec: dict[str, Any]) -> dict[str, Any]:
+    """Fill normalized geometry from source-ordered layers without changing legacy specs."""
+    layout = spec.get("layout")
+    if layout is None:
+        return spec
+    require(spec.get("kind") == "diagram", "layout is supported only for kind=diagram")
+    require(isinstance(layout, dict), "layout must be an object")
+    require(layout.get("mode") == "layers", "layout.mode currently supports only 'layers'")
+    require(layout.get("direction", "LR") == "LR", "layout.direction currently supports only 'LR'")
+    raw_layers = layout.get("layers")
+    require(isinstance(raw_layers, list) and raw_layers, "layout.layers must be a non-empty array of node-id arrays")
+    layers: list[list[str]] = []
+    for i, layer in enumerate(raw_layers):
+        require(isinstance(layer, list) and layer, f"layout.layers[{i}] must be a non-empty node-id array")
+        ids = [str(value).strip() for value in layer]
+        require(all(ids), f"layout.layers[{i}] contains an empty node id")
+        layers.append(ids)
+    flat_ids = [node_id for layer in layers for node_id in layer]
+    require(len(flat_ids) == len(set(flat_ids)), "layout.layers: each node id may appear in only one layer")
+    raw_nodes = spec.get("nodes", [])
+    require(isinstance(raw_nodes, list) and raw_nodes, "layer layout requires nodes")
+    node_by_id = {str(node.get("id", "")).strip(): node for node in raw_nodes if isinstance(node, dict)}
+    require(set(flat_ids) == set(node_by_id), "layout.layers must include every node exactly once and no unknown ids")
+    layer_count = len(layers)
+    major_gap = 0.76 / (layer_count - 1) if layer_count > 1 else 0.76
+    node_width = max(0.06, min(0.22, major_gap * 0.84))
+    font_family, _ = choose_font(str(spec.get("font", "auto")))
+    canvas = spec.get("canvas", {})
+    geometry: dict[str, dict[str, Any]] = {}
+    for layer_index, layer in enumerate(layers):
+        x = 0.5 if layer_count == 1 else 0.12 + 0.76 * layer_index / (layer_count - 1)
+        fitted = [fit_layer_text(node_by_id[node_id], node_width, canvas, font_family) for node_id in layer]
+        wrapped = [item[0] for item in fitted]
+        heights = [item[1] for item in fitted]
+        gap = 0.05 if len(layer) > 1 else 0.0
+        total_height = sum(heights) + gap * (len(layer) - 1)
+        require(total_height <= 0.76, f"layout.layers[{layer_index}] labels need {total_height:.3f} normalized height; reduce text, use a taller canvas or explicit layout")
+        cursor = 0.5 + total_height / 2
+        for node_id, label, height in zip(layer, wrapped, heights):
+            y = cursor - height / 2
+            geometry[node_id] = {"x": x, "y": y, "w": node_width, "h": height, "label": label, "wrap": 0}
+            cursor -= height + gap
+    result = dict(spec)
+    result["nodes"] = [{**node_by_id[node_id], **geometry[node_id]} for node_id in flat_ids]
+    result["layout"] = {"mode": "layers", "direction": "LR", "layers": layers}
+    return result
+
+
 def normalize_common(spec: dict[str, Any]) -> dict[str, Any]:
     require(isinstance(spec, dict), "spec must be a JSON object")
     require(spec.get("schema_version") == SCHEMA_VERSION, f"schema_version must be {SCHEMA_VERSION}")
@@ -152,23 +254,6 @@ def normalize_common(spec: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def normalize_port(port: Any, index: int, node_path: str) -> dict[str, Any]:
-    path = f"{node_path}.ports[{index}]"
-    require(isinstance(port, dict), f"{path}: expected object")
-    port_id = str(port.get("id", "")).strip()
-    require(re.fullmatch(r"[A-Za-z0-9_.:-]+", port_id) is not None, f"{path}.id: invalid or empty")
-    side = str(port.get("side", "")).strip().lower()
-    require(side in PORT_SIDES, f"{path}.side: expected left, right, top or bottom")
-    offset = finite_number(port.get("offset", 0.5), f"{path}.offset")
-    require(0 <= offset <= 1, f"{path}.offset: expected 0..1 along the selected side")
-    return {
-        "id": port_id,
-        "side": side,
-        "offset": offset,
-        "label": str(port.get("label", "")).strip(),
-    }
-
-
 def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
     path = f"{kind}[{index}]"
     require(isinstance(node, dict), f"{path}: expected object")
@@ -177,22 +262,9 @@ def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
     label = str(node.get("label", "")).strip()
     require(bool(label), f"{path}.label: required")
     decorative = node.get("decorative", False) is True
-    role = str(node.get("role", "generic" if kind == "nodes" else "stage")).strip().lower()
-    role = ROLE_ALIASES.get(role, role)
-    require(role in APPARATUS_ROLES, f"{path}.role: unsupported {role}")
-    step = "" if node.get("step") is None else str(node.get("step")).strip()
-    require(len(step) <= 24, f"{path}.step: keep the source identifier to at most 24 characters")
-    raw_ports = node.get("ports", [])
-    require(isinstance(raw_ports, list), f"{path}.ports: expected array")
-    ports = [normalize_port(p, i, path) for i, p in enumerate(raw_ports)]
-    port_ids = [p["id"] for p in ports]
-    require(len(port_ids) == len(set(port_ids)), f"{path}.ports: ids must be unique")
     result = {
         "id": node_id,
         "label": label,
-        "role": role,
-        "step": step,
-        "ports": ports,
         "x": finite_number(node.get("x"), f"{path}.x"),
         "y": finite_number(node.get("y"), f"{path}.y"),
         "w": finite_number(node.get("w", 0.16), f"{path}.w"),
@@ -234,24 +306,10 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
         require(dst in node_ids, f"{path}.to: unknown node {dst}")
         kind = str(edge.get("kind", "flow"))
         require(kind in EDGE_STYLES, f"{path}.kind: unsupported {kind}")
-        from_port = str(edge.get("from_port", "")).strip()
-        to_port = str(edge.get("to_port", "")).strip()
-        raw_via = edge.get("via", [])
-        require(isinstance(raw_via, list), f"{path}.via: expected array of normalized [x,y] waypoints")
-        via: list[list[float]] = []
-        for j, point in enumerate(raw_via):
-            require(isinstance(point, (list, tuple)) and len(point) == 2, f"{path}.via[{j}]: expected [x,y]")
-            px = finite_number(point[0], f"{path}.via[{j}][0]")
-            py = finite_number(point[1], f"{path}.via[{j}][1]")
-            require(0 <= px <= 1 and 0 <= py <= 1, f"{path}.via[{j}]: coordinates must be normalized to [0,1]")
-            via.append([px, py])
         edges.append({
             "id": edge_id,
             "from": src,
             "to": dst,
-            "from_port": from_port,
-            "to_port": to_port,
-            "via": via,
             "kind": kind,
             "label": str(edge.get("label", "")).strip(),
             "color": str(edge.get("color", "#1F2933")),
@@ -262,12 +320,6 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
             "source": anchor(edge.get("source"), f"{path}.source", required=edge.get("decorative", False) is not True),
             "decorative": edge.get("decorative", False) is True,
         })
-    ports_by_node = {n["id"]: {p["id"] for p in n["ports"]} for n in nodes}
-    for i, edge in enumerate(edges):
-        if edge["from_port"]:
-            require(edge["from_port"] in ports_by_node[edge["from"]], f"edges[{i}].from_port: unknown port {edge['from_port']} on {edge['from']}")
-        if edge["to_port"]:
-            require(edge["to_port"] in ports_by_node[edge["to"]], f"edges[{i}].to_port: unknown port {edge['to_port']} on {edge['to']}")
     edge_ids = [e["id"] for e in edges]
     require(len(edge_ids) == len(set(edge_ids)), "edge ids must be unique")
     legend = []
@@ -279,6 +331,8 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
         require(kind in EDGE_STYLES or kind == "node", f"legend[{i}].kind: unsupported")
         legend.append({"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))})
     result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
+    if spec.get("layout") is not None:
+        result["layout"] = spec["layout"]
     return result
 
 
@@ -371,7 +425,7 @@ def normalize_chart(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_spec(spec: dict[str, Any]) -> dict[str, Any]:
-    return normalize_diagram(spec) if spec.get("kind") == "diagram" else normalize_chart(spec)
+    return normalize_diagram(apply_layer_layout(spec)) if spec.get("kind") == "diagram" else normalize_chart(spec)
 
 
 def json_safe(value: Any) -> Any:
@@ -428,139 +482,7 @@ def rectangle_boundary(node: dict[str, Any], toward: tuple[float, float], ellips
     return node["x"] + dx * scale, node["y"] + dy * scale
 
 
-def port_position(node: dict[str, Any], port_id: str) -> tuple[float, float] | None:
-    if not port_id:
-        return None
-    port = next(p for p in node["ports"] if p["id"] == port_id)
-    x, y, w, h = node["x"], node["y"], node["w"], node["h"]
-    if port["side"] == "left":
-        return x - w / 2, y - h / 2 + port["offset"] * h
-    if port["side"] == "right":
-        return x + w / 2, y - h / 2 + port["offset"] * h
-    if port["side"] == "bottom":
-        return x - w / 2 + port["offset"] * w, y - h / 2
-    return x - w / 2 + port["offset"] * w, y + h / 2
-
-
-def add_glyph_patch(ax: Any, patch: Any, gid: str) -> None:
-    patch.set_gid(gid)
-    ax.add_patch(patch)
-
-
-def add_glyph_line(ax: Any, xs: list[float], ys: list[float], node: dict[str, Any], gid: str) -> None:
-    line = Line2D(xs, ys, color=node["stroke"], linewidth=1.2, zorder=5)
-    line.set_gid(gid)
-    ax.add_line(line)
-
-
-def draw_apparatus_node(ax: Any, node: dict[str, Any]) -> None:
-    """Draw a source-labelled apparatus glyph; coordinates remain fully editable."""
-    x, y, w, h = node["x"], node["y"], node["w"], node["h"]
-    left, right, bottom, top = x - w / 2, x + w / 2, y - h / 2, y + h / 2
-    role = node["role"]
-    common = {"facecolor": node["fill"], "edgecolor": node["stroke"], "linewidth": 1.3, "zorder": 4}
-    label_y, label_va = y, "center"
-    if role in {"vessel", "reactor", "column"}:
-        ry = min(h * 0.16, w * 0.24)
-        verts = [
-            (left, bottom + ry), (left, top - ry),
-            (left, top), (right, top), (right, top - ry),
-            (right, bottom + ry),
-            (right, bottom), (left, bottom), (left, bottom + ry),
-            (left, bottom + ry),
-        ]
-        codes = [
-            MplPath.MOVETO, MplPath.LINETO,
-            MplPath.CURVE4, MplPath.CURVE4, MplPath.CURVE4,
-            MplPath.LINETO,
-            MplPath.CURVE4, MplPath.CURVE4, MplPath.CURVE4,
-            MplPath.CLOSEPOLY,
-        ]
-        add_glyph_patch(ax, PathPatch(MplPath(verts, codes), **common), f"apparatus-{role}-{node['id']}")
-        rim = Ellipse((x, top - ry), w, 2 * ry, facecolor="none", edgecolor=node["stroke"], linewidth=0.9, zorder=5)
-        add_glyph_patch(ax, rim, f"apparatus-rim-{node['id']}")
-        if role == "reactor":
-            add_glyph_patch(ax, Rectangle((x - w * 0.12, top - h * 0.15), w * 0.24, h * 0.10, **common), f"reactor-motor-{node['id']}")
-            add_glyph_line(ax, [x, x], [top - h * 0.15, bottom + h * 0.24], node, f"reactor-shaft-{node['id']}")
-            add_glyph_line(ax, [x - w * 0.18, x + w * 0.18], [bottom + h * 0.24, bottom + h * 0.24], node, f"reactor-impeller-{node['id']}")
-            add_glyph_line(ax, [x - w * 0.18, x], [bottom + h * 0.24, bottom + h * 0.31], node, f"reactor-impeller-left-{node['id']}")
-            add_glyph_line(ax, [x, x + w * 0.18], [bottom + h * 0.31, bottom + h * 0.24], node, f"reactor-impeller-right-{node['id']}")
-        if role == "column":
-            for i, fraction in enumerate((0.30, 0.45, 0.60, 0.75)):
-                add_glyph_line(ax, [left + w * 0.12, right - w * 0.12], [bottom + h * fraction, bottom + h * fraction], node, f"column-tray-{i}-{node['id']}")
-        if role in {"reactor", "column"}:
-            label_y, label_va = bottom - 0.018, "top"
-    elif role == "pump":
-        add_glyph_patch(ax, Ellipse((x, y), w, h, **common), f"apparatus-pump-{node['id']}")
-        triangle = Polygon([(x - w * 0.20, y - h * 0.25), (x - w * 0.20, y + h * 0.25), (x + w * 0.27, y)], closed=True, facecolor=node["stroke"], edgecolor="none", zorder=5)
-        add_glyph_patch(ax, triangle, f"pump-impeller-{node['id']}")
-        label_y, label_va = bottom - 0.018, "top"
-    elif role == "valve":
-        add_glyph_patch(ax, Polygon([(left, bottom), (left, top), (x, y)], closed=True, **common), f"valve-left-{node['id']}")
-        add_glyph_patch(ax, Polygon([(right, bottom), (right, top), (x, y)], closed=True, **common), f"valve-right-{node['id']}")
-        label_y, label_va = bottom - 0.018, "top"
-    elif role == "instrument":
-        add_glyph_patch(ax, Ellipse((x, y), w, h, **common), f"apparatus-instrument-{node['id']}")
-        add_glyph_patch(ax, Ellipse((x, y), w * 0.80, h * 0.72, facecolor="none", edgecolor=node["stroke"], linewidth=0.7, zorder=5), f"instrument-ring-{node['id']}")
-    elif role == "heat_exchanger":
-        add_glyph_patch(ax, Rectangle((left, bottom), w, h, **common), f"apparatus-heat-exchanger-{node['id']}")
-        xs = [left + w * f for f in (0.18, 0.32, 0.46, 0.60, 0.74, 0.84)]
-        ys = [bottom + h * f for f in (0.25, 0.75, 0.25, 0.75, 0.25, 0.75)]
-        add_glyph_line(ax, xs, ys, node, f"heat-exchanger-coil-{node['id']}")
-        label_y, label_va = bottom - 0.018, "top"
-    elif role == "filter":
-        add_glyph_patch(ax, Rectangle((left, bottom), w, h, **common), f"apparatus-filter-{node['id']}")
-        add_glyph_line(ax, [left + w * 0.18, right - w * 0.18], [bottom + h * 0.20, top - h * 0.20], node, f"filter-membrane-a-{node['id']}")
-        add_glyph_line(ax, [left + w * 0.18, right - w * 0.18], [top - h * 0.20, bottom + h * 0.20], node, f"filter-membrane-b-{node['id']}")
-        label_y, label_va = bottom - 0.018, "top"
-    elif role in {"input", "output", "waste"}:
-        if role == "waste":
-            points = [(left + w * 0.10, top), (right - w * 0.10, top), (right, bottom), (left, bottom)]
-        elif role == "output":
-            points = [(left, bottom), (right - w * 0.15, bottom), (right, y), (right - w * 0.15, top), (left, top)]
-        else:
-            points = [(left + w * 0.15, bottom), (right, bottom), (right, top), (left + w * 0.15, top), (left, y)]
-        add_glyph_patch(ax, Polygon(points, closed=True, **common), f"apparatus-{role}-{node['id']}")
-    else:
-        raise SpecError(f"draw_apparatus_node does not support role {role}")
-    text = ax.text(x, label_y, wrap_label(node["label"], node["wrap"]), ha="center", va=label_va, fontsize=node["font_size"], color="#17202A", zorder=6)
-    text.set_gid("node-label-" + node["id"])
-
-
-def draw_step_badge(ax: Any, node: dict[str, Any]) -> None:
-    if not node["step"]:
-        return
-    if node["role"] == "stage":
-        x = node["x"]
-    else:
-        x = node["x"] - node["w"] / 2 + node["w"] * 0.12
-    y = node["y"] + node["h"] / 2 - node["h"] * 0.12
-    badge = Ellipse((x, y), max(0.030, node["w"] * 0.30), max(0.040, node["h"] * 0.26), facecolor="#FFFFFF", edgecolor="#0072B2", linewidth=1.2, zorder=7)
-    add_glyph_patch(ax, badge, f"step-badge-{node['id']}")
-    text = ax.text(x, y, node["step"], ha="center", va="center", fontsize=min(node["font_size"], 8.5), fontweight="bold", color="#005A8D", zorder=8)
-    text.set_gid("step-label-" + node["id"])
-
-
-def draw_ports(ax: Any, node: dict[str, Any]) -> None:
-    for port in node["ports"]:
-        px, py = port_position(node, port["id"])
-        marker = Line2D([px], [py], marker="o", markersize=3.5, markerfacecolor="#FFFFFF", markeredgecolor=node["stroke"], markeredgewidth=0.9, linestyle="none", zorder=8)
-        marker.set_gid(f"port-{node['id']}-{port['id']}")
-        ax.add_line(marker)
-        if port["label"]:
-            offsets = {"left": (-0.008, 0, "right"), "right": (0.008, 0, "left"), "bottom": (0, -0.010, "center"), "top": (0, 0.010, "center")}
-            dx, dy, ha = offsets[port["side"]]
-            va = "top" if port["side"] == "bottom" else "bottom" if port["side"] == "top" else "center"
-            label = ax.text(px + dx, py + dy, port["label"], ha=ha, va=va, fontsize=7.5, color="#4B5563", zorder=8)
-            label.set_gid(f"port-label-{node['id']}-{port['id']}")
-
-
 def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
-    if not group and node["role"] not in {"generic", "stage"}:
-        draw_apparatus_node(ax, node)
-        draw_step_badge(ax, node)
-        draw_ports(ax, node)
-        return
     x, y, w, h = node["x"], node["y"], node["w"], node["h"]
     common = {"facecolor": node["fill"], "edgecolor": node["stroke"], "linewidth": 1.2 if not group else 1.0, "zorder": 1 if group else 4}
     if node["shape"] == "ellipse":
@@ -579,9 +501,6 @@ def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
     else:
         text = ax.text(x, y, wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], color="#17202A", zorder=5)
     text.set_gid(("group-label-" if group else "node-label-") + node["id"])
-    if not group:
-        draw_step_badge(ax, node)
-        draw_ports(ax, node)
 
 
 def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
@@ -593,59 +512,51 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     for edge in spec["edges"]:
         source = node_by_id[edge["from"]]
         target = node_by_id[edge["to"]]
-        start = port_position(source, edge["from_port"]) or rectangle_boundary(source, (target["x"], target["y"]), source["shape"] == "ellipse")
-        end = port_position(target, edge["to_port"]) or rectangle_boundary(target, (source["x"], source["y"]), target["shape"] == "ellipse")
+        start = rectangle_boundary(source, (target["x"], target["y"]), source["shape"] == "ellipse")
+        end = rectangle_boundary(target, (source["x"], source["y"]), target["shape"] == "ellipse")
         linestyle, arrowstyle, _ = EDGE_STYLES[edge["kind"]]
         if source["id"] == target["id"]:
             start = (source["x"] + source["w"] * 0.3, source["y"] + source["h"] * 0.5)
             end = (source["x"] - source["w"] * 0.3, source["y"] + source["h"] * 0.5)
-        geometry: dict[str, Any]
-        if edge["via"]:
-            points = [start, *edge["via"], end]
-            geometry = {"path": MplPath(points, [MplPath.MOVETO] + [MplPath.LINETO] * (len(points) - 1))}
-        else:
-            geometry = {"posA": start, "posB": end, "connectionstyle": f"arc3,rad={edge['rad']}"}
         if edge["kind"] in {"inhibition", "binding"}:
-            arrow = FancyArrowPatch(**geometry, arrowstyle="-", linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], zorder=2)
+            arrow = FancyArrowPatch(start, end, arrowstyle="-", linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
         else:
-            arrow = FancyArrowPatch(**geometry, arrowstyle=arrowstyle, mutation_scale=14, linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], zorder=2)
+            arrow = FancyArrowPatch(start, end, arrowstyle=arrowstyle, mutation_scale=14, linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
         arrow.set_gid("edge-" + edge["id"])
         ax.add_patch(arrow)
         if edge["kind"] == "inhibition":
-            previous = edge["via"][-1] if edge["via"] else start
-            dx, dy = end[0] - previous[0], end[1] - previous[1]
+            dx, dy = end[0] - start[0], end[1] - start[1]
             length = math.hypot(dx, dy) or 1
             px, py = -dy / length * 0.009, dx / length * 0.009
             bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=3)
             bar.set_gid("edge-inhibition-bar-" + edge["id"])
             ax.add_line(bar)
         if edge["label"]:
-            anchor_start, anchor_end = start, end
-            if edge["via"]:
-                points = [start, *edge["via"], end]
-                lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(points, points[1:])]
-                longest = max(range(len(lengths)), key=lengths.__getitem__)
-                anchor_start, anchor_end = points[longest], points[longest + 1]
-            label = ax.text((anchor_start[0]+anchor_end[0])/2 + edge["label_dx"], (anchor_start[1]+anchor_end[1])/2 + edge["label_dy"], edge["label"], ha="center", va="bottom", fontsize=8.5, color=edge["color"], zorder=6, bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 0.5})
+            label = ax.text((start[0]+end[0])/2 + edge["label_dx"], (start[1]+end[1])/2 + edge["label_dy"], edge["label"], ha="center", va="bottom", fontsize=8.5, color=edge["color"], zorder=6, bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 0.5})
             label.set_gid("edge-label-" + edge["id"])
     for node in spec["nodes"]:
         draw_node(ax, node)
     if spec["title"]:
         title = ax.text(0.5, 0.99, spec["title"], ha="center", va="top", fontsize=16, fontweight="bold", color="#111827")
         title.set_gid("figure-title")
+    separate_footer = bool(spec.get("layout") and spec["legend"] and spec["notes"])
+    footer_text_width = spec["canvas"]["width_in"] * (plt.rcParams["figure.subplot.right"] - plt.rcParams["figure.subplot.left"]) * 72
     if spec["legend"]:
         handles = []
         for item in spec["legend"]:
+            label = wrap_layer_label(item["label"], footer_text_width * 0.14, 8.5, family) if separate_footer else item["label"]
             if item["kind"] == "node":
-                handle = Rectangle((0, 0), 1, 1, facecolor=item["color"], edgecolor="#1F2933", label=item["label"])
+                handle = Rectangle((0, 0), 1, 1, facecolor=item["color"], edgecolor="#1F2933", label=label)
             else:
                 linestyle, _, _ = EDGE_STYLES[item["kind"]]
-                handle = Line2D([0], [0], color=item["color"], linestyle=linestyle, linewidth=1.8, label=item["label"])
+                handle = Line2D([0], [0], color=item["color"], linestyle=linestyle, linewidth=1.8, label=label)
             handles.append(handle)
-        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=8.5)
+        legend_location = {"loc": "lower right", "bbox_to_anchor": (0.98, 0.01), "ncol": min(2, len(handles))} if separate_footer else {"loc": "lower center", "bbox_to_anchor": (0.5, -0.015), "ncol": min(4, len(handles))}
+        legend = ax.legend(handles=handles, frameon=False, fontsize=8.5, **legend_location)
         legend.set_gid("figure-legend")
     if spec["notes"]:
-        note = ax.text(0.01, 0.01, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
+        notes = wrap_layer_label(spec["notes"], footer_text_width * 0.48, 7.5, family) if separate_footer else spec["notes"]
+        note = ax.text(0.01, 0.01, notes, ha="left", va="bottom", fontsize=7.5, color="#4B5563")
         note.set_gid("figure-notes")
     rows = []
     for group in spec["groups"]:
@@ -654,9 +565,6 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     for node in spec["nodes"]:
         file_value, locator, quote = anchor_text(node["source"])
         rows.append({"element_id": node["id"], "element_type": "node", "label": node["label"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
-        for port in node["ports"]:
-            port_label = port["label"] or f"{node['label']}:{port['id']}"
-            rows.append({"element_id": f"{node['id']}.{port['id']}", "element_type": "port", "label": port_label, "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
     for edge in spec["edges"]:
         file_value, locator, quote = anchor_text(edge["source"])
         rows.append({"element_id": edge["id"], "element_type": edge["kind"], "label": edge["label"] or f"{edge['from']}→{edge['to']}", "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
@@ -781,14 +689,11 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
         "status": "exported",
         "kind": spec["kind"],
         "case_id": spec["case_id"],
+        "layout_mode": spec.get("layout", {}).get("mode"),
         "font_family": family,
         "png_pixels": pixel_size,
         "requested_dpi": spec["canvas"]["dpi"],
         "element_count": len(rows),
-        "apparatus_role_nodes": sum(n["role"] not in {"generic", "stage"} for n in spec["nodes"]) if spec["kind"] == "diagram" else 0,
-        "source_numbered_nodes": sum(bool(n["step"]) for n in spec["nodes"]) if spec["kind"] == "diagram" else 0,
-        "explicit_ports": sum(len(n["ports"]) for n in spec["nodes"]) if spec["kind"] == "diagram" else 0,
-        "waypoint_edges": sum(bool(e["via"]) for e in spec["edges"]) if spec["kind"] == "diagram" else 0,
         "warnings": sorted(set(warnings)),
         "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in outputs},
         "technical_scope": "Structural validation and file export only; scientific semantics and rendered visual quality require separate agent review.",
