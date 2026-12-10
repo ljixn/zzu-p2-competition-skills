@@ -75,9 +75,12 @@ def anchor(value: Any, path: str, required: bool = True) -> dict[str, str] | Non
     if value is None and not required:
         return None
     require(isinstance(value, dict), f"{path}: source anchor must be an object")
-    file_value = str(value.get("file", "")).strip()
-    locator = str(value.get("locator", "")).strip()
-    quote = str(value.get("quote", "")).strip()
+    file_raw = value.get("file", "")
+    locator_raw = value.get("locator", "")
+    quote_raw = value.get("quote", "")
+    file_value = "" if file_raw is None else str(file_raw).strip()
+    locator = "" if locator_raw is None else str(locator_raw).strip()
+    quote = "" if quote_raw is None else str(quote_raw).strip()
     require(bool(file_value), f"{path}.file: required")
     require(bool(locator), f"{path}.locator: required (page/section/figure/table/cell range)")
     result = {"file": file_value, "locator": locator}
@@ -115,7 +118,7 @@ def normalize_common(spec: dict[str, Any]) -> dict[str, Any]:
     require(isinstance(spec, dict), "spec must be a JSON object")
     require(spec.get("schema_version") == SCHEMA_VERSION, f"schema_version must be {SCHEMA_VERSION}")
     kind = spec.get("kind")
-    require(kind in {"diagram", "chart"}, "kind must be diagram or chart")
+    require(kind in {"diagram", "chart", "graphical_abstract"}, "kind must be diagram, chart or graphical_abstract")
     canvas = spec.get("canvas", {})
     require(isinstance(canvas, dict), "canvas must be an object")
     width = finite_number(canvas.get("width_in", 12), "canvas.width_in")
@@ -307,8 +310,102 @@ def normalize_chart(spec: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def normalize_graphical_abstract(spec: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a single-page composition without weakening element provenance."""
+    result = normalize_common(spec)
+    panels = spec.get("panels")
+    require(isinstance(panels, list) and panels, "graphical_abstract requires a non-empty panels array")
+    normalized_panels: list[dict[str, Any]] = []
+    panel_ids: list[str] = []
+    for i, panel in enumerate(panels):
+        path = f"panels[{i}]"
+        require(isinstance(panel, dict), f"{path}: expected object")
+        panel_id = str(panel.get("id", "")).strip()
+        require(re.fullmatch(r"[A-Za-z0-9_.:-]+", panel_id) is not None, f"{path}.id: invalid or empty")
+        role = str(panel.get("role", "other")).strip().lower()
+        require(role in {"question", "method", "result", "conclusion", "other"}, f"{path}.role: unsupported {role}")
+        title = str(panel.get("title", "")).strip()
+        require(bool(title), f"{path}.title: required")
+        rect_value = panel.get("rect")
+        require(isinstance(rect_value, list) and len(rect_value) == 4, f"{path}.rect: [left, bottom, width, height] required")
+        rect = [finite_number(v, f"{path}.rect") for v in rect_value]
+        left, bottom, width, height = rect
+        require(left >= 0 and bottom >= 0 and width > 0 and height > 0, f"{path}.rect: invalid geometry")
+        require(left + width <= 1 and bottom + height <= 1, f"{path}.rect: panel exceeds figure canvas")
+        panel_kind = str(panel.get("kind", ""))
+        require(panel_kind in {"diagram", "chart", "text"}, f"{path}.kind: must be diagram, chart or text")
+        item: dict[str, Any] = {
+            "id": panel_id,
+            "role": role,
+            "label": str(panel.get("label", chr(65 + i))).strip(),
+            "title": title,
+            "rect": rect,
+            "kind": panel_kind,
+        }
+        require(bool(item["label"]), f"{path}.label: cannot be empty")
+        common = {
+            "schema_version": SCHEMA_VERSION,
+            "case_id": result["case_id"],
+            "title": title,
+            "canvas": result["canvas"],
+            "font": result["font"],
+            "notes": "",
+        }
+        if panel_kind == "diagram":
+            diagram = panel.get("diagram")
+            require(isinstance(diagram, dict), f"{path}.diagram: object required")
+            normalized = normalize_diagram({**common, "kind": "diagram", **diagram})
+            item["diagram"] = {key: normalized[key] for key in ("nodes", "groups", "edges", "legend")}
+        elif panel_kind == "chart":
+            chart = panel.get("chart")
+            require(isinstance(chart, dict), f"{path}.chart: object required")
+            normalized = normalize_chart({**common, "kind": "chart", "chart": chart})
+            item["chart"] = normalized["chart"]
+            # Composite round-trips use one stable JSON numeric representation;
+            # standalone chart normalization remains byte-compatible with the baseline.
+            for series in item["chart"].get("series", []):
+                series["x"] = [float(v) if isinstance(v, int) and not isinstance(v, bool) else v for v in series["x"]]
+        else:
+            text = str(panel.get("text", "")).strip()
+            require(bool(text), f"{path}.text: required for a text panel")
+            font_size = finite_number(panel.get("font_size", 11), f"{path}.font_size")
+            require(5 <= font_size <= 40, f"{path}.font_size: expected 5..40")
+            try:
+                wrap = int(panel.get("wrap", 42))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise SpecError(f"{path}.wrap: expected an integer") from exc
+            require(wrap >= 8, f"{path}.wrap: expected at least 8")
+            item.update({
+                "text": text,
+                "font_size": font_size,
+                "wrap": wrap,
+                "source": anchor(panel.get("source"), f"{path}.source"),
+            })
+        normalized_panels.append(item)
+        panel_ids.append(panel_id)
+    require(len(panel_ids) == len(set(panel_ids)), "panel ids must be unique")
+    for i, first in enumerate(normalized_panels):
+        a_left, a_bottom, a_width, a_height = first["rect"]
+        for j in range(i + 1, len(normalized_panels)):
+            second = normalized_panels[j]
+            b_left, b_bottom, b_width, b_height = second["rect"]
+            overlap_x = min(a_left + a_width, b_left + b_width) - max(a_left, b_left)
+            overlap_y = min(a_bottom + a_height, b_bottom + b_height) - max(a_bottom, b_bottom)
+            require(overlap_x <= 0 or overlap_y <= 0, f"panels[{i}] and panels[{j}] have overlapping rect areas")
+    reading_order = spec.get("reading_order", panel_ids)
+    require(isinstance(reading_order, list) and all(isinstance(v, str) for v in reading_order), "reading_order must be an array of panel IDs")
+    require(len(reading_order) == len(panel_ids) and set(reading_order) == set(panel_ids), "reading_order must contain every panel ID exactly once")
+    result.update({"panels": normalized_panels, "reading_order": reading_order})
+    return result
+
+
 def normalize_spec(spec: dict[str, Any]) -> dict[str, Any]:
-    return normalize_diagram(spec) if spec.get("kind") == "diagram" else normalize_chart(spec)
+    kind = spec.get("kind") if isinstance(spec, dict) else None
+    if kind == "diagram":
+        return normalize_diagram(spec)
+    if kind == "chart":
+        return normalize_chart(spec)
+    return normalize_graphical_abstract(spec)
 
 
 def json_safe(value: Any) -> Any:
@@ -365,7 +462,12 @@ def rectangle_boundary(node: dict[str, Any], toward: tuple[float, float], ellips
     return node["x"] + dx * scale, node["y"] + dy * scale
 
 
-def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
+def scoped_id(scope: str, value: str) -> str:
+    # Length-prefix the scope so legal hyphenated IDs cannot collide after joining.
+    return f"{len(scope)}-{scope}-{value}" if scope else value
+
+
+def draw_node(ax: Any, node: dict[str, Any], group: bool = False, id_scope: str = "") -> None:
     x, y, w, h = node["x"], node["y"], node["w"], node["h"]
     common = {"facecolor": node["fill"], "edgecolor": node["stroke"], "linewidth": 1.2 if not group else 1.0, "zorder": 1 if group else 4}
     if node["shape"] == "ellipse":
@@ -377,20 +479,32 @@ def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
         patch = FancyBboxPatch((x-w/2, y-h/2), w, h, boxstyle="round,pad=0.008,rounding_size=0.015", **common)
     else:
         patch = Rectangle((x-w/2, y-h/2), w, h, **common)
-    patch.set_gid(("group-" if group else "node-") + node["id"])
+    patch.set_gid(("group-" if group else "node-") + scoped_id(id_scope, node["id"]))
     ax.add_patch(patch)
     if group:
         text = ax.text(x - w/2 + 0.015, y - h/2 + 0.015, wrap_label(node["label"], node["wrap"]), ha="left", va="bottom", fontsize=min(node["font_size"], 9), color="#4B5563", zorder=5)
     else:
         text = ax.text(x, y, wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], color="#17202A", zorder=5)
-    text.set_gid(("group-label-" if group else "node-label-") + node["id"])
+    text.set_gid(("group-label-" if group else "node-label-") + scoped_id(id_scope, node["id"]))
 
 
-def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
-    fig, ax, family, warnings = setup_figure(spec)
+def draw_diagram(
+    spec: dict[str, Any], fig: Any = None, ax: Any = None,
+    family: str | None = None, warnings: list[str] | None = None, compact: bool = False,
+    id_scope: str = "",
+) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
+    if fig is None:
+        require(ax is None, "draw_diagram: fig and ax must be supplied together")
+        fig, ax, family, warnings = setup_figure(spec)
+    else:
+        require(ax is not None, "draw_diagram: fig and ax must be supplied together")
+        if family is None:
+            family, warnings = choose_font(spec["font"])
+        if warnings is None:
+            warnings = []
     ax.axis("off")
     for group in spec["groups"]:
-        draw_node(ax, group, group=True)
+        draw_node(ax, group, group=True, id_scope=id_scope)
     node_by_id = {n["id"]: n for n in spec["nodes"]}
     for edge in spec["edges"]:
         source = node_by_id[edge["from"]]
@@ -405,23 +519,26 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
             arrow = FancyArrowPatch(start, end, arrowstyle="-", linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
         else:
             arrow = FancyArrowPatch(start, end, arrowstyle=arrowstyle, mutation_scale=14, linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
-        arrow.set_gid("edge-" + edge["id"])
+        arrow.set_gid("edge-" + scoped_id(id_scope, edge["id"]))
         ax.add_patch(arrow)
         if edge["kind"] == "inhibition":
             dx, dy = end[0] - start[0], end[1] - start[1]
             length = math.hypot(dx, dy) or 1
             px, py = -dy / length * 0.009, dx / length * 0.009
             bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=3)
-            bar.set_gid("edge-inhibition-bar-" + edge["id"])
+            bar.set_gid("edge-inhibition-bar-" + scoped_id(id_scope, edge["id"]))
             ax.add_line(bar)
         if edge["label"]:
             label = ax.text((start[0]+end[0])/2 + edge["label_dx"], (start[1]+end[1])/2 + edge["label_dy"], edge["label"], ha="center", va="bottom", fontsize=8.5, color=edge["color"], zorder=6, bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 0.5})
-            label.set_gid("edge-label-" + edge["id"])
+            label.set_gid("edge-label-" + scoped_id(id_scope, edge["id"]))
     for node in spec["nodes"]:
-        draw_node(ax, node)
+        draw_node(ax, node, id_scope=id_scope)
     if spec["title"]:
-        title = ax.text(0.5, 0.99, spec["title"], ha="center", va="top", fontsize=16, fontweight="bold", color="#111827")
-        title.set_gid("figure-title")
+        if compact:
+            title = ax.text(0.0, 1.03, spec["title"], ha="left", va="bottom", fontsize=11, fontweight="bold", color="#111827")
+        else:
+            title = ax.text(0.5, 0.99, spec["title"], ha="center", va="top", fontsize=16, fontweight="bold", color="#111827")
+        title.set_gid(f"panel-title-{id_scope}" if compact else "figure-title")
     if spec["legend"]:
         handles = []
         for item in spec["legend"]:
@@ -431,26 +548,41 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
                 linestyle, _, _ = EDGE_STYLES[item["kind"]]
                 handle = Line2D([0], [0], color=item["color"], linestyle=linestyle, linewidth=1.8, label=item["label"])
             handles.append(handle)
-        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=8.5)
-        legend.set_gid("figure-legend")
+        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=7.5 if compact else 8.5)
+        legend.set_gid(f"panel-legend-{id_scope}" if compact else "figure-legend")
     if spec["notes"]:
         note = ax.text(0.01, 0.01, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
         note.set_gid("figure-notes")
     rows = []
     for group in spec["groups"]:
         file_value, locator, quote = anchor_text(group["source"])
-        rows.append({"element_id": group["id"], "element_type": "group", "label": group["label"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
+        element_id = "group-" + scoped_id(id_scope, group["id"]) if id_scope else group["id"]
+        rows.append({"element_id": element_id, "element_type": "group", "label": group["label"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
     for node in spec["nodes"]:
         file_value, locator, quote = anchor_text(node["source"])
-        rows.append({"element_id": node["id"], "element_type": "node", "label": node["label"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
+        element_id = "node-" + scoped_id(id_scope, node["id"]) if id_scope else node["id"]
+        rows.append({"element_id": element_id, "element_type": "node", "label": node["label"], "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
     for edge in spec["edges"]:
         file_value, locator, quote = anchor_text(edge["source"])
-        rows.append({"element_id": edge["id"], "element_type": edge["kind"], "label": edge["label"] or f"{edge['from']}→{edge['to']}", "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
+        element_id = "edge-" + scoped_id(id_scope, edge["id"]) if id_scope else edge["id"]
+        rows.append({"element_id": element_id, "element_type": edge["kind"], "label": edge["label"] or f"{edge['from']}→{edge['to']}", "source_file": file_value, "source_locator": locator, "source_quote": quote, "series": "", "data_index": "", "x": "", "y": ""})
     return fig, rows, family, warnings
 
 
-def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
-    fig, ax, family, warnings = setup_figure(spec)
+def draw_chart(
+    spec: dict[str, Any], fig: Any = None, ax: Any = None,
+    family: str | None = None, warnings: list[str] | None = None, compact: bool = False,
+    id_scope: str = "",
+) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
+    if fig is None:
+        require(ax is None, "draw_chart: fig and ax must be supplied together")
+        fig, ax, family, warnings = setup_figure(spec)
+    else:
+        require(ax is not None, "draw_chart: fig and ax must be supplied together")
+        if family is None:
+            family, warnings = choose_font(spec["font"])
+        if warnings is None:
+            warnings = []
     # setup_figure uses normalized coordinates for diagrams; charts must autoscale
     # to their actual data domain before plotting.
     ax.set_xlim(auto=True)
@@ -463,7 +595,7 @@ def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, li
         if np.isnan(matrix).any():
             warnings.append(f"Heatmap contains {int(np.isnan(matrix).sum())} missing cell value(s), retained as blank masked cells.")
         image = ax.imshow(matrix, aspect="auto", cmap=chart["cmap"])
-        image.set_gid("heatmap-data")
+        image.set_gid("heatmap-" + scoped_id(id_scope, "data"))
         ax.set_xticks(range(len(chart["x"])), chart["x"], rotation=35 if max(map(len, chart["x"]), default=0) > 8 else 0, ha="right" if max(map(len, chart["x"]), default=0) > 8 else "center")
         ax.set_yticks(range(len(chart["y"])), chart["y"])
         cbar = fig.colorbar(image, ax=ax, fraction=0.035, pad=0.03)
@@ -473,7 +605,8 @@ def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, li
             for j, value in enumerate(row):
                 source = chart["cell_sources"][i][j] if chart.get("cell_sources") else chart["source"]
                 sf, sl, sq = anchor_text(source)
-                rows.append({"element_id": f"cell-{i}-{j}", "element_type": "heatmap_cell", "label": f"{chart['y'][i]} / {chart['x'][j]}", "source_file": sf, "source_locator": sl, "source_quote": sq, "series": "matrix", "data_index": f"{i},{j}", "x": chart["x"][j], "y": "" if math.isnan(value) else value})
+                element_id = scoped_id(id_scope, f"cell-{i}-{j}") if id_scope else f"cell-{i}-{j}"
+                rows.append({"element_id": element_id, "element_type": "heatmap_cell", "label": f"{chart['y'][i]} / {chart['x'][j]}", "source_file": sf, "source_locator": sl, "source_quote": sq, "series": "matrix", "data_index": f"{i},{j}", "x": chart["x"][j], "y": "" if math.isnan(value) else value})
     else:
         series_list = chart["series"]
         categories = chart.get("x", [])
@@ -487,8 +620,8 @@ def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, li
             if chart_type == "bar":
                 positions = x_positions - 0.4 + width / 2 + i * width
                 artists = ax.bar(positions, y, width=width * 0.92, yerr=yerr, label=series["name"], color=series["color"], alpha=0.9, capsize=3)
-                for artist in artists:
-                    artist.set_gid(f"series-{i}")
+                for j, artist in enumerate(artists):
+                    artist.set_gid(f"series-{scoped_id(id_scope, str(i))}-point-{j}" if id_scope else f"series-{i}")
                 xs: list[Any] = categories
             else:
                 raw_x = series["x"]
@@ -496,37 +629,112 @@ def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, li
                 xs = raw_x if numeric_x else list(range(len(y)))
                 if chart_type == "line":
                     line = ax.errorbar(xs, y, yerr=yerr, label=series["name"], color=series["color"], marker=series["marker"], linewidth=1.6, markersize=4.5, capsize=3)
-                    for artist in line.get_children():
-                        artist.set_gid(f"series-{i}")
+                    for k, artist in enumerate(line.get_children()):
+                        artist.set_gid(f"series-{scoped_id(id_scope, str(i))}-part-{k}" if id_scope else f"series-{i}")
                 else:
                     scatter = ax.errorbar(xs, y, yerr=yerr, label=series["name"], color=series["color"], fmt=series["marker"], linestyle="none", markersize=5, capsize=3)
-                    for artist in scatter.get_children():
-                        artist.set_gid(f"series-{i}")
+                    for k, artist in enumerate(scatter.get_children()):
+                        artist.set_gid(f"series-{scoped_id(id_scope, str(i))}-part-{k}" if id_scope else f"series-{i}")
             for j, value in enumerate(series["y"]):
                 source = series["point_sources"][j] if series.get("point_sources") else series["source"]
                 sf, sl, sq = anchor_text(source)
                 x_value = categories[j] if categories and j < len(categories) else series["x"][j]
-                rows.append({"element_id": f"series-{i}-point-{j}", "element_type": chart_type, "label": series["name"], "source_file": sf, "source_locator": sl, "source_quote": sq, "series": series["name"], "data_index": j, "x": x_value, "y": "" if math.isnan(value) else value})
+                element_id = f"series-{scoped_id(id_scope, str(i))}-point-{j}" if id_scope else f"series-{i}-point-{j}"
+                rows.append({"element_id": element_id, "element_type": chart_type, "label": series["name"], "source_file": sf, "source_locator": sl, "source_quote": sq, "series": series["name"], "data_index": j, "x": x_value, "y": "" if math.isnan(value) else value})
         if categories:
             ax.set_xticks(x_positions, categories, rotation=35 if max(map(len, categories), default=0) > 8 else 0, ha="right" if max(map(len, categories), default=0) > 8 else "center")
         elif chart_type in {"line", "scatter"} and series_list and not all(isinstance(v, (int, float)) for v in series_list[0]["x"]):
             ax.set_xticks(range(len(series_list[0]["x"])), [str(v) for v in series_list[0]["x"]])
         if chart["show_legend"]:
-            ax.legend(frameon=False, fontsize=9)
+            legend = ax.legend(frameon=False, fontsize=8 if compact else 9)
+            if id_scope:
+                legend.set_gid(f"panel-legend-{id_scope}")
         if chart["y_limits"]:
             ax.set_ylim(chart["y_limits"])
         ax.grid(axis="y", color="#D1D5DB", linewidth=0.6, alpha=0.65)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
-    ax.set_xlabel(chart["x_label"])
-    ax.set_ylabel(chart["y_label"])
-    ax.set_title(chart["title"] or spec["title"], fontsize=14, fontweight="bold", pad=12)
-    fig.tight_layout()
+    ax.set_xlabel(chart["x_label"], fontsize=9 if compact else 10)
+    ax.set_ylabel(chart["y_label"], fontsize=9 if compact else 10)
+    if compact:
+        ax.tick_params(labelsize=8)
+        panel_title = ax.set_title(chart["title"] or spec["title"], fontsize=11, fontweight="bold", pad=10, loc="left")
+        panel_title.set_gid(f"panel-title-{id_scope}")
+    else:
+        ax.set_title(chart["title"] or spec["title"], fontsize=14, fontweight="bold", pad=12)
+        fig.tight_layout()
     return fig, rows, family, warnings
+
+
+def panel_content_spec(spec: dict[str, Any], panel: dict[str, Any], heading: str) -> dict[str, Any]:
+    content: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "kind": panel["kind"],
+        "case_id": spec["case_id"],
+        "title": heading,
+        "canvas": spec["canvas"],
+        "font": spec["font"],
+        "notes": "",
+    }
+    if panel["kind"] == "diagram":
+        content.update(panel["diagram"])
+    elif panel["kind"] == "chart":
+        content["chart"] = dict(panel["chart"])
+        content["chart"]["title"] = heading
+    return content
+
+
+def draw_graphical_abstract(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
+    """Render diagram, data and scoped-text panels into one editable figure."""
+    fig, placeholder, family, warnings = setup_figure(spec)
+    fig.delaxes(placeholder)
+    if spec["title"]:
+        title = fig.text(0.5, 0.985, spec["title"], ha="center", va="top", fontsize=16, fontweight="bold", color="#111827")
+        title.set_gid("figure-title")
+    all_rows: list[dict[str, Any]] = []
+    reading_index = {panel_id: i + 1 for i, panel_id in enumerate(spec["reading_order"])}
+    for panel in spec["panels"]:
+        heading = f"{panel['label']}  {panel['title']}"
+        ax = fig.add_axes(panel["rect"])
+        if panel["kind"] == "diagram":
+            content = panel_content_spec(spec, panel, heading)
+            _, rows, _, _ = draw_diagram(content, fig=fig, ax=ax, family=family, warnings=warnings, compact=True, id_scope=panel["id"])
+        elif panel["kind"] == "chart":
+            content = panel_content_spec(spec, panel, heading)
+            _, rows, _, _ = draw_chart(content, fig=fig, ax=ax, family=family, warnings=warnings, compact=True, id_scope=panel["id"])
+        else:
+            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1)
+            ax.axis("off")
+            title = ax.text(0.0, 1.03, heading, ha="left", va="bottom", fontsize=11, fontweight="bold", color="#111827")
+            title.set_gid(f"panel-title-{panel['id']}")
+            if "\n" in panel["text"]:
+                wrapped = panel["text"]
+            else:
+                wrapped = "\n".join(textwrap.wrap(panel["text"], width=panel["wrap"], break_long_words=True, break_on_hyphens=False))
+            body = ax.text(0.02, 0.93, wrapped, ha="left", va="top", fontsize=panel["font_size"], color="#17202A", linespacing=1.35)
+            body.set_gid(f"panel-text-{panel['id']}")
+            file_value, locator, quote = anchor_text(panel["source"])
+            rows = [{
+                "element_id": f"panel-text-{panel['id']}", "element_type": "scoped_text", "label": panel["title"],
+                "source_file": file_value, "source_locator": locator, "source_quote": quote,
+                "series": "", "data_index": "", "x": "", "y": "",
+            }]
+        for original_row in rows:
+            row = dict(original_row)
+            row["panel_id"] = panel["id"]
+            row["panel_role"] = panel["role"]
+            row["reading_index"] = reading_index[panel["id"]]
+            all_rows.append(row)
+    if spec["notes"]:
+        note = fig.text(0.01, 0.012, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
+        note.set_gid("figure-notes")
+    return fig, all_rows, family, warnings
 
 
 def write_rows(path: Path, rows: list[dict[str, Any]]) -> None:
     fields = ["element_id", "element_type", "label", "source_file", "source_locator", "source_quote", "series", "data_index", "x", "y"]
+    fields.extend(key for key in ("panel_id", "panel_role", "reading_index") if any(key in row for row in rows))
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
@@ -544,8 +752,10 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
         warnings_module.simplefilter("always", UserWarning)
         if spec["kind"] == "diagram":
             fig, rows, family, warnings = draw_diagram(spec)
-        else:
+        elif spec["kind"] == "chart":
             fig, rows, family, warnings = draw_chart(spec)
+        else:
+            fig, rows, family, warnings = draw_graphical_abstract(spec)
         svg_path = out_dir / "figure.svg"
         pdf_path = out_dir / "figure.pdf"
         png_path = out_dir / "figure.png"
@@ -575,6 +785,16 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
         "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in outputs},
         "technical_scope": "Structural validation and file export only; scientific semantics and rendered visual quality require separate agent review.",
     }
+    if spec["kind"] == "graphical_abstract":
+        report.update({
+            "panel_count": len(spec["panels"]),
+            "reading_order": spec["reading_order"],
+            "panels": [
+                {"id": p["id"], "role": p["role"], "kind": p["kind"], "label": p["label"]}
+                for p in spec["panels"]
+            ],
+            "role_coverage": {role: any(p["role"] == role for p in spec["panels"]) for role in ("question", "method", "result", "conclusion")},
+        })
     report_path = out_dir / "technical_report.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report

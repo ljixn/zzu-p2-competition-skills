@@ -1,18 +1,85 @@
 {
   "schema_version": "scientific-figure-spec/v1",
-  "kind": "diagram",
+  "kind": "graphical_abstract",
   "case_id": "synthetic-example-not-a-formal-case",
-  "title": "Synthetic graphical-abstract interface example — not scientific data",
-  "canvas": {"width_in": 10, "height_in": 4.5, "dpi": 300},
-  "nodes": [
-    {"id": "question", "label": "Research question", "x": 0.14, "y": 0.55, "w": 0.2, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic question", "quote": "SYNTHETIC EXAMPLE"}},
-    {"id": "method", "label": "Method", "x": 0.38, "y": 0.55, "w": 0.18, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic method", "quote": "SYNTHETIC EXAMPLE"}},
-    {"id": "result", "label": "Core result", "x": 0.62, "y": 0.55, "w": 0.18, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic result", "quote": "SYNTHETIC EXAMPLE"}},
-    {"id": "conclusion", "label": "Scoped conclusion", "x": 0.86, "y": 0.55, "w": 0.2, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic conclusion", "quote": "SYNTHETIC EXAMPLE"}}
-  ],
-  "edges": [
-    {"id": "q-m", "from": "question", "to": "method", "kind": "flow", "decorative": true},
-    {"id": "m-r", "from": "method", "to": "result", "kind": "flow", "decorative": true},
-    {"id": "r-c", "from": "result", "to": "conclusion", "kind": "flow", "decorative": true}
+  "title": "SYNTHETIC Graphical Abstract — interface example only",
+  "canvas": {"width_in": 12, "height_in": 7, "dpi": 300, "background": "#FFFFFF"},
+  "font": "auto",
+  "notes": "SYNTHETIC EXAMPLE ONLY — values, labels and source locators demonstrate the interface; they are not formal-case data.",
+  "reading_order": ["question", "method", "result", "conclusion"],
+  "panels": [
+    {
+      "id": "question",
+      "role": "question",
+      "label": "A",
+      "title": "Research question and object",
+      "kind": "diagram",
+      "rect": [0.04, 0.55, 0.41, 0.30],
+      "diagram": {
+        "nodes": [
+          {"id": "gap", "label": "Source-defined\nresearch question", "x": 0.27, "y": 0.48, "w": 0.42, "h": 0.28, "fill": "#EAF2F8", "source": {"file": "synthetic_material.md", "locator": "synthetic question", "quote": "SYNTHETIC EXAMPLE"}},
+          {"id": "object", "label": "Study object", "x": 0.76, "y": 0.48, "w": 0.34, "h": 0.28, "fill": "#F3EAF4", "source": {"file": "synthetic_material.md", "locator": "synthetic study object", "quote": "SYNTHETIC EXAMPLE"}}
+        ],
+        "edges": [
+          {"id": "question-object", "from": "gap", "to": "object", "kind": "flow", "decorative": true}
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "role": "method",
+      "label": "B",
+      "title": "Method route",
+      "kind": "diagram",
+      "rect": [0.55, 0.55, 0.41, 0.30],
+      "diagram": {
+        "nodes": [
+          {"id": "input", "label": "Source material", "x": 0.16, "y": 0.48, "w": 0.26, "h": 0.28, "wrap": 12, "source": {"file": "synthetic_material.md", "locator": "synthetic methods, step 1"}},
+          {"id": "assay", "label": "Method or assay", "x": 0.50, "y": 0.48, "w": 0.26, "h": 0.28, "wrap": 12, "source": {"file": "synthetic_material.md", "locator": "synthetic methods, step 2"}},
+          {"id": "readout", "label": "Measured readout", "x": 0.84, "y": 0.48, "w": 0.26, "h": 0.28, "wrap": 12, "source": {"file": "synthetic_material.md", "locator": "synthetic methods, step 3"}}
+        ],
+        "edges": [
+          {"id": "input-assay", "from": "input", "to": "assay", "kind": "flow", "source": {"file": "synthetic_material.md", "locator": "synthetic methods, steps 1–2"}},
+          {"id": "assay-readout", "from": "assay", "to": "readout", "kind": "flow", "source": {"file": "synthetic_material.md", "locator": "synthetic methods, steps 2–3"}}
+        ]
+      }
+    },
+    {
+      "id": "result",
+      "role": "result",
+      "label": "C",
+      "title": "Core result encoded from source data",
+      "kind": "chart",
+      "rect": [0.06, 0.16, 0.52, 0.29],
+      "chart": {
+        "type": "bar",
+        "x": ["Control", "Treatment"],
+        "x_label": "Synthetic condition",
+        "y_label": "Response (a.u.)",
+        "show_legend": false,
+        "y_limits": [0, 3],
+        "series": [
+          {
+            "name": "Synthetic response",
+            "y": [1.2, 2.4],
+            "yerr": [0.1, 0.2],
+            "color": "#0072B2",
+            "source": {"file": "synthetic_results.csv", "locator": "rows 2–3; columns condition, response, SE"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "conclusion",
+      "role": "conclusion",
+      "label": "D",
+      "title": "Scope-preserving conclusion",
+      "kind": "text",
+      "rect": [0.66, 0.10, 0.29, 0.33],
+      "font_size": 11,
+      "wrap": 34,
+      "text": "In this synthetic interface example, the treatment group has a higher response under the stated conditions; no biological or clinical inference is made.",
+      "source": {"file": "synthetic_material.md", "locator": "synthetic conclusion", "quote": "Higher response under the stated synthetic conditions; no biological or clinical inference."}
+    }
   ]
 }
