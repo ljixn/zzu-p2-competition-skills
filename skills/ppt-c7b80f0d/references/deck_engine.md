@@ -61,7 +61,28 @@ Minimal synthetic schema example:
 
 Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
 
-When a slide has body text and images but no explicit `body_box`, the builder starts from the actual template body placeholder and reserves the specified image rectangles, selecting a remaining readable body region. An explicit `body_box` is always honored. If no body region of at least 1.8 × 0.8 inches remains, the build fails with an error instead of covering text. Automatic avoidance changes geometry, not content; always inspect the saved slide PNG for wrapping, readability and other collisions.
+## Delivery audit
+
+After building and rendering, run the deterministic audit against the actual paper PDF:
+
+```bash
+python3 scripts/deck_engine.py audit \
+  --deck /app/output/presentation.pptx \
+  --paper /input/paper.pdf \
+  --rendered /app/output/rendered \
+  --out /app/output/deck_audit.json
+```
+
+The audit reopens the saved PPTX, extracts paper text with `pdftotext -layout`, and checks:
+
+- every content slide has speaker notes and a `来源：` evidence footer (title-only slides are exempt);
+- embedded pictures still have their source aspect ratio within 2%;
+- rendered `presentation.pdf` page count and `slide-*.png` count equal the slide count, with no empty PNG;
+- each number and `Figure/Fig./Table` label visible on a slide occurs in the extracted paper text (the provenance footer itself is excluded);
+- text boxes intersecting picture boxes by at least 0.5% of slide area, and notes that repeat the visible slide text;
+- a deck supplied with a paper PDF but containing no figure/table image.
+
+Exit codes: `0` for `passed` or `needs_review`, `3` for hard contract/artifact errors, `2` for an unusable audit invocation. Hard errors require rebuilding. Findings are review leads, not proof of error: confirm each against the paper and rendered PNG, correct the spec and rebuild where needed, and record genuinely unavoidable items honestly. Omitting `--paper` disables numeric/label comparison; it never fabricates a source check. The audit does not modify slides and does not certify scientific or visual quality.
 
 ## Source-preserving edit mode
 

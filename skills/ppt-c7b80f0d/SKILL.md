@@ -32,12 +32,14 @@ SKILL_ROOT=/skills/weekly-skill
 python3 "$SKILL_ROOT/scripts/deck_engine.py" inspect --deck /path/to/actual-template.pptx --out /app/work/template_inspection.json
 python3 "$SKILL_ROOT/scripts/deck_engine.py" build --spec /app/work/deck_spec.json --out /app/output
 python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
+python3 "$SKILL_ROOT/scripts/deck_engine.py" audit --deck /app/output/presentation.pptx --paper /path/to/paper.pdf --rendered /app/output/rendered --out /app/output/deck_audit.json
 ```
 
-新建模式保留模板母版、版式和主题；若案例要求改编起始 deck，使用 `mode: edit` 和 `source_deck`，不要清空原稿。图文同页时可显式设置 `body_box`；缺省时构建器会从实际正文占位符扣除图片区域，空间不足则明确失败。自动避让后仍须检查实际渲染。输出还包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。
+新建模式保留模板母版、版式和主题；若案例要求改编起始 deck，使用 `mode: edit` 和 `source_deck`，不要清空原稿。输出还包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。
 
 ## 4. 保存后逐页复核
 
+- 先运行 `audit`：缺备注、缺证据脚注、图片被拉伸、PDF/PNG 页数不符属于硬错误（退出码 3），必须修复后重新构建；`findings` 列出页面上找不到原文依据的数字/图号、正文与图片框相交、备注复述页面文字等风险，须逐项对照论文和渲染图确认或修正，不要把 `needs_review` 当作通过，也不要让脚本自动改写科学内容。
 - 对照论文检查每页主张、数值、单位、图表引用、结论强度和备注；确认页序服务论文贡献，且没有遗漏关键限制。
 - 实际查看每张 `rendered/slide-*.png`，检查文字溢出、遮挡、乱码、图片变形/裁切、模板破坏、页脚冲突和投影可读性。
 - 有问题时只修改相关页面或证据映射，重新保存、渲染并复核。`saved`/`rendered` 只是技术状态，不代表科学或视觉质量通过。
