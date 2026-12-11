@@ -59,7 +59,7 @@ Minimal synthetic schema example:
 }
 ```
 
-Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
+Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. Its `layout_details[]` reports each layout index, master index and every placeholder's real `idx`, type, EMU geometry and normalized box. For a layout with multiple body/object placeholders, set the slide's optional `body_placeholder_idx` to the real slot that should receive `claim` and `bullets`; omitted values preserve the original first-body behavior. A missing or non-body `idx` fails with a nonzero exit instead of silently using another slot. Saved-slide inspection also reports each shape's placeholder `idx` and type for audit. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
 
 ## Source-preserving edit mode
 
@@ -81,7 +81,7 @@ Layout is a zero-based index across all masters or an exact unique layout name. 
 }
 ```
 
-Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. When a real body placeholder is used, its size, weight, color and paragraph spacing are inherited from the target layout rather than hard-coded by the builder; content overflow must be resolved by source-faithful editing, layout choice or pagination, not silent font reduction. New images are fitted inside their boxes without changing aspect ratio.
+Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio.
 
 ## Evidence, notes and output
 

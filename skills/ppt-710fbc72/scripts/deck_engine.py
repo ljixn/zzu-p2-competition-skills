@@ -137,6 +137,9 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             seen_numbers.add(slide_number)
         layout = item.get("layout", 1)
         require(isinstance(layout, (str, int)) and not isinstance(layout, bool), f"{path}.layout: layout name or zero-based index required")
+        body_placeholder_idx = item.get("body_placeholder_idx")
+        if body_placeholder_idx is not None:
+            require(isinstance(body_placeholder_idx, int) and not isinstance(body_placeholder_idx, bool) and body_placeholder_idx >= 0, f"{path}.body_placeholder_idx: non-negative integer required")
         slides.append({
             "slide_number": slide_number,
             "layout": layout,
@@ -150,6 +153,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             "images": images,
             "replacements": replacements,
             "body_box": normalized_box(item.get("body_box"), f"{path}.body_box"),
+            "body_placeholder_idx": body_placeholder_idx,
             "show_evidence": item.get("show_evidence", True) is True,
         })
     max_slides = raw.get("max_slides")
@@ -223,7 +227,13 @@ def set_notes(slide, notes: str) -> str:
 
 
 def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
-    body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
+    selector = spec["body_placeholder_idx"]
+    if selector is None:
+        body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
+    else:
+        body = next((s for s in slide.placeholders if s.placeholder_format.idx == selector), None)
+        require(body is not None, f"body_placeholder_idx {selector} is not present in the selected slide layout")
+        require(body.placeholder_format.type in (2, 7), f"body_placeholder_idx {selector} is not a body/object placeholder")
     box = spec["body_box"] or {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
     if body is None:
         body = slide.shapes.add_textbox(int(box["x"] * prs.slide_width), int(box["y"] * prs.slide_height), int(box["w"] * prs.slide_width), int(box["h"] * prs.slide_height))
@@ -245,13 +255,20 @@ def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
             if child.tag.rsplit("}", 1)[-1] in {"buChar", "buAutoNum", "buNone"}:
                 pPr.remove(child)
         pPr.append(OxmlElement("a:buNone"))
-        # Body placeholders inherit size, weight, color and spacing from the target layout.
+        p.space_after = Pt(8)
+        for run in p.runs:
+            run.font.size = Pt(20)
+            run.font.bold = True
+            run.font.color.rgb = RGBColor(0x17, 0x36, 0x4D)
         first = False
     for bullet in spec["bullets"]:
         p = tf.paragraphs[0] if first else tf.add_paragraph()
         first = False
         p.text = bullet
         p.level = 0
+        p.space_after = Pt(5)
+        for run in p.runs:
+            run.font.size = Pt(16)
     if not first and not spec["claim"] and not spec["bullets"]:
         tf.clear()
 
@@ -433,6 +450,10 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
                 "width": shape.width,
                 "height": shape.height,
                 "text": shape.text if getattr(shape, "has_text_frame", False) else "",
+                "placeholder": {
+                    "idx": shape.placeholder_format.idx,
+                    "type": str(shape.placeholder_format.type),
+                } if shape.is_placeholder else None,
                 "font_sizes_pt": sorted({round(run.font.size.pt, 2) for p in shape.text_frame.paragraphs for run in p.runs if run.font.size} if getattr(shape, "has_text_frame", False) else []),
             }
             if shape.left < 0 or shape.top < 0 or shape.left + shape.width > prs.slide_width or shape.top + shape.height > prs.slide_height:
@@ -450,6 +471,34 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
                     warnings.append(f"Slide {i}: possible text overflow in '{shape.name}' (heuristic; inspect rendered slide)")
             shapes.append(item)
         slides.append({"slide": i, "layout": slide.slide_layout.name, "master": slide.slide_layout.slide_master.name, "title": slide.shapes.title.text if slide.shapes.title is not None else "", "notes": notes, "shapes": shapes})
+    layout_details = []
+    layout_index = 0
+    for master_index, master in enumerate(prs.slide_masters):
+        for layout in master.slide_layouts:
+            placeholders = []
+            for shape in layout.placeholders:
+                placeholders.append({
+                    "idx": shape.placeholder_format.idx,
+                    "type": str(shape.placeholder_format.type),
+                    "name": shape.name,
+                    "left": shape.left,
+                    "top": shape.top,
+                    "width": shape.width,
+                    "height": shape.height,
+                    "normalized_box": {
+                        "x": shape.left / prs.slide_width,
+                        "y": shape.top / prs.slide_height,
+                        "w": shape.width / prs.slide_width,
+                        "h": shape.height / prs.slide_height,
+                    },
+                })
+            layout_details.append({
+                "index": layout_index,
+                "master_index": master_index,
+                "name": layout.name,
+                "placeholders": placeholders,
+            })
+            layout_index += 1
     return {
         "schema_version": "academic-deck-inspection/v1",
         "file": str(deck_path),
@@ -459,6 +508,7 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
         "slide_count": len(prs.slides),
         "master_count": len(prs.slide_masters),
         "layouts": [layout.name for master in prs.slide_masters for layout in master.slide_layouts],
+        "layout_details": layout_details,
         "slides": slides,
         "warnings": sorted(set(warnings)),
         "technical_scope": "Bounds/font inventory only; text overflow, clipping, scientific fidelity and visual quality require rendered review.",
