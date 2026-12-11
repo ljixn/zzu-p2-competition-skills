@@ -61,22 +61,6 @@ Use `point_sources` for point-level table cells when available; otherwise the se
 
 Coordinates are normalized to `[0,1]`, with `(0,0)` at the lower left. Shapes: `rounded`, `rect`, `ellipse`, `diamond`. Edge kinds: `activation`, `inhibition`, `binding`, `modification`, `transport`, `flow`, `dependency`. Activation/flow use arrows; inhibition uses a terminal T bar; binding has no arrowhead. Use `rad` for a curved branch or feedback edge, and optional `label_dx`/`label_dy` to move an edge label away from nodes or crossings. Group labels are placed at the group's lower-left interior. Set useful unique IDs because they become SVG group/element IDs.
 
-### Opt-in source-layer layout
-
-For a new process, apparatus train or technical route with source-defined stage order, geometry can be derived instead of hand-assigning every coordinate:
-
-```json
-"layout": {
-  "mode": "layers",
-  "direction": "LR",
-  "layers": [["feed"], ["prepare", "control"], ["reactor"], ["product", "waste"]]
-}
-```
-
-Each layer is a non-empty array of node IDs. Layers run left to right; nodes within a layer are parallel and are stacked in their supplied order. The layers must include every node exactly once and contain no unknown or duplicate IDs. Omit `x`, `y`, `w` and `h`: the engine calculates them and adds deterministic geometry to `figure_spec.normalized.json`. Mixed Latin/CJK labels are measured with the selected font, requested font size and physical canvas dimensions before wrapping and node-height calculation. The top-level order in normalized `nodes` follows the layers. Node IDs, source anchors, `from`/`to`, edge kinds, explicit labels and `rad` retain their original meanings. Layers control placement only and are not scientific evidence for a connection.
-
-The automatic layout is intended for clean flow orientations, not dense spatial assembly drawings. Keep each layer small enough for the chosen canvas. If its actual text cannot fit within the reserved height, validation asks for shorter text, a taller canvas or explicit geometry rather than silently shrinking or overflowing the text. When a layered diagram has both `notes` and `legend`, all note text is retained and measured into a wrapped left-footer region, while the legend occupies a separate lower-right region. Use explicit coordinates for geometry that must represent physical placement. Existing specifications without `layout` follow the original coordinate path unchanged.
-
 ## Chart fields
 
 Bar example:

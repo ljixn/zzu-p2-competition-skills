@@ -28,7 +28,6 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.lines import Line2D
 from matplotlib.patches import Ellipse, FancyArrowPatch, FancyBboxPatch, Rectangle
-from matplotlib.textpath import TextPath
 import numpy as np
 
 SCHEMA_VERSION = "scientific-figure-spec/v1"
@@ -110,120 +109,6 @@ def wrap_label(label: str, width: int | None) -> str:
     if not width or "\n" in label:
         return label
     return "\n".join(textwrap.wrap(label, width=width, break_long_words=False, break_on_hyphens=False))
-
-
-def measured_text_width(text: str, font_size: float, font_family: str) -> float:
-    if not text:
-        return 0.0
-    prop = font_manager.FontProperties(family=font_family, size=font_size)
-    return float(TextPath((0, 0), text, size=font_size, prop=prop).get_extents().width)
-
-
-def split_measured_token(token: str, width_points: float, font_size: float, font_family: str) -> list[str]:
-    """Split an over-wide unspaced token, preferring a hyphen break when possible."""
-    parts: list[str] = []
-    current = ""
-    for char in token:
-        candidate = current + char
-        if current and measured_text_width(candidate, font_size, font_family) > width_points:
-            if "-" in current:
-                split = current.rindex("-") + 1
-                char = current[split:] + char
-                current = current[:split]
-            parts.append(current.strip())
-            current = ""
-        current += char
-    if current.strip():
-        parts.append(current.strip())
-    return parts
-
-
-def wrap_layer_label(label: str, width_points: float, font_size: float, font_family: str) -> str:
-    """Fit mixed Latin/CJK labels using the actual selected font and canvas geometry."""
-    output: list[str] = []
-    for source_line in str(label).splitlines() or [""]:
-        tokens = re.findall(r"[A-Za-z0-9]+(?:[-–][A-Za-z0-9]+)*|\s+|.", source_line)
-        current = ""
-        for token in tokens:
-            if token.isspace():
-                if current:
-                    current += " "
-                continue
-            candidate = current + token
-            if measured_text_width(candidate, font_size, font_family) <= width_points:
-                current = candidate
-                continue
-            if current.strip():
-                output.append(current.strip())
-            if measured_text_width(token, font_size, font_family) > width_points:
-                output.extend(split_measured_token(token, width_points, font_size, font_family)[:-1])
-                current = split_measured_token(token, width_points, font_size, font_family)[-1]
-            else:
-                current = token
-        if current.strip():
-            output.append(current.strip())
-    return "\n".join(output)
-
-
-def fit_layer_text(node: dict[str, Any], node_width: float, canvas: dict[str, Any], font_family: str) -> tuple[str, float]:
-    font_size = finite_number(node.get("font_size", 10), "auto-layout font_size")
-    canvas_width = finite_number(canvas.get("width_in", 12), "canvas.width_in")
-    canvas_height = finite_number(canvas.get("height_in", 7), "canvas.height_in")
-    axes_width = plt.rcParams["figure.subplot.right"] - plt.rcParams["figure.subplot.left"]
-    axes_height = plt.rcParams["figure.subplot.top"] - plt.rcParams["figure.subplot.bottom"]
-    usable_width_points = max(24.0, node_width * canvas_width * axes_width * 72 - 14.0)
-    label = wrap_layer_label(str(node.get("label", "")), usable_width_points, font_size, font_family)
-    line_count = max(1, label.count("\n") + 1)
-    height = max(0.10, (line_count * font_size * 1.35 + 12.0) / (canvas_height * axes_height * 72.0))
-    return label, height
-
-
-def apply_layer_layout(spec: dict[str, Any]) -> dict[str, Any]:
-    """Fill normalized geometry from source-ordered layers without changing legacy specs."""
-    layout = spec.get("layout")
-    if layout is None:
-        return spec
-    require(spec.get("kind") == "diagram", "layout is supported only for kind=diagram")
-    require(isinstance(layout, dict), "layout must be an object")
-    require(layout.get("mode") == "layers", "layout.mode currently supports only 'layers'")
-    require(layout.get("direction", "LR") == "LR", "layout.direction currently supports only 'LR'")
-    raw_layers = layout.get("layers")
-    require(isinstance(raw_layers, list) and raw_layers, "layout.layers must be a non-empty array of node-id arrays")
-    layers: list[list[str]] = []
-    for i, layer in enumerate(raw_layers):
-        require(isinstance(layer, list) and layer, f"layout.layers[{i}] must be a non-empty node-id array")
-        ids = [str(value).strip() for value in layer]
-        require(all(ids), f"layout.layers[{i}] contains an empty node id")
-        layers.append(ids)
-    flat_ids = [node_id for layer in layers for node_id in layer]
-    require(len(flat_ids) == len(set(flat_ids)), "layout.layers: each node id may appear in only one layer")
-    raw_nodes = spec.get("nodes", [])
-    require(isinstance(raw_nodes, list) and raw_nodes, "layer layout requires nodes")
-    node_by_id = {str(node.get("id", "")).strip(): node for node in raw_nodes if isinstance(node, dict)}
-    require(set(flat_ids) == set(node_by_id), "layout.layers must include every node exactly once and no unknown ids")
-    layer_count = len(layers)
-    major_gap = 0.76 / (layer_count - 1) if layer_count > 1 else 0.76
-    node_width = max(0.06, min(0.22, major_gap * 0.84))
-    font_family, _ = choose_font(str(spec.get("font", "auto")))
-    canvas = spec.get("canvas", {})
-    geometry: dict[str, dict[str, Any]] = {}
-    for layer_index, layer in enumerate(layers):
-        x = 0.5 if layer_count == 1 else 0.12 + 0.76 * layer_index / (layer_count - 1)
-        fitted = [fit_layer_text(node_by_id[node_id], node_width, canvas, font_family) for node_id in layer]
-        wrapped = [item[0] for item in fitted]
-        heights = [item[1] for item in fitted]
-        gap = 0.05 if len(layer) > 1 else 0.0
-        total_height = sum(heights) + gap * (len(layer) - 1)
-        require(total_height <= 0.76, f"layout.layers[{layer_index}] labels need {total_height:.3f} normalized height; reduce text, use a taller canvas or explicit layout")
-        cursor = 0.5 + total_height / 2
-        for node_id, label, height in zip(layer, wrapped, heights):
-            y = cursor - height / 2
-            geometry[node_id] = {"x": x, "y": y, "w": node_width, "h": height, "label": label, "wrap": 0}
-            cursor -= height + gap
-    result = dict(spec)
-    result["nodes"] = [{**node_by_id[node_id], **geometry[node_id]} for node_id in flat_ids]
-    result["layout"] = {"mode": "layers", "direction": "LR", "layers": layers}
-    return result
 
 
 def normalize_common(spec: dict[str, Any]) -> dict[str, Any]:
@@ -331,8 +216,6 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
         require(kind in EDGE_STYLES or kind == "node", f"legend[{i}].kind: unsupported")
         legend.append({"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))})
     result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
-    if spec.get("layout") is not None:
-        result["layout"] = spec["layout"]
     return result
 
 
@@ -425,7 +308,7 @@ def normalize_chart(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_spec(spec: dict[str, Any]) -> dict[str, Any]:
-    return normalize_diagram(apply_layer_layout(spec)) if spec.get("kind") == "diagram" else normalize_chart(spec)
+    return normalize_diagram(spec) if spec.get("kind") == "diagram" else normalize_chart(spec)
 
 
 def json_safe(value: Any) -> Any:
@@ -539,24 +422,19 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     if spec["title"]:
         title = ax.text(0.5, 0.99, spec["title"], ha="center", va="top", fontsize=16, fontweight="bold", color="#111827")
         title.set_gid("figure-title")
-    separate_footer = bool(spec.get("layout") and spec["legend"] and spec["notes"])
-    footer_text_width = spec["canvas"]["width_in"] * (plt.rcParams["figure.subplot.right"] - plt.rcParams["figure.subplot.left"]) * 72
     if spec["legend"]:
         handles = []
         for item in spec["legend"]:
-            label = wrap_layer_label(item["label"], footer_text_width * 0.14, 8.5, family) if separate_footer else item["label"]
             if item["kind"] == "node":
-                handle = Rectangle((0, 0), 1, 1, facecolor=item["color"], edgecolor="#1F2933", label=label)
+                handle = Rectangle((0, 0), 1, 1, facecolor=item["color"], edgecolor="#1F2933", label=item["label"])
             else:
                 linestyle, _, _ = EDGE_STYLES[item["kind"]]
-                handle = Line2D([0], [0], color=item["color"], linestyle=linestyle, linewidth=1.8, label=label)
+                handle = Line2D([0], [0], color=item["color"], linestyle=linestyle, linewidth=1.8, label=item["label"])
             handles.append(handle)
-        legend_location = {"loc": "lower right", "bbox_to_anchor": (0.98, 0.01), "ncol": min(2, len(handles))} if separate_footer else {"loc": "lower center", "bbox_to_anchor": (0.5, -0.015), "ncol": min(4, len(handles))}
-        legend = ax.legend(handles=handles, frameon=False, fontsize=8.5, **legend_location)
+        legend = ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.015), ncol=min(4, len(handles)), frameon=False, fontsize=8.5)
         legend.set_gid("figure-legend")
     if spec["notes"]:
-        notes = wrap_layer_label(spec["notes"], footer_text_width * 0.48, 7.5, family) if separate_footer else spec["notes"]
-        note = ax.text(0.01, 0.01, notes, ha="left", va="bottom", fontsize=7.5, color="#4B5563")
+        note = ax.text(0.01, 0.01, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
         note.set_gid("figure-notes")
     rows = []
     for group in spec["groups"]:
@@ -689,7 +567,6 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
         "status": "exported",
         "kind": spec["kind"],
         "case_id": spec["case_id"],
-        "layout_mode": spec.get("layout", {}).get("mode"),
         "font_family": family,
         "png_pixels": pixel_size,
         "requested_dpi": spec["canvas"]["dpi"],

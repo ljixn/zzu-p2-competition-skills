@@ -1,0 +1,32 @@
+{
+  "schema_version": "source-preserving-svg-edit-request/v1",
+  "case_id": "synthetic-svg-edit-not-a-formal-case",
+  "edits": [
+    {
+      "element_id": "treatment_label",
+      "operation": "set_text",
+      "expected_text": "Test",
+      "value": "Condition B",
+      "source": {"file": "synthetic_material.md", "locator": "Condition B name, synthetic line 1", "quote": "SYNTHETIC EXAMPLE"}
+    },
+    {
+      "element_id": "treatment_box",
+      "operation": "set_style",
+      "attributes": {"fill": "#009E73"},
+      "source": {"file": "synthetic_material.md", "locator": "Condition B color, synthetic line 2", "quote": "SYNTHETIC EXAMPLE"}
+    },
+    {
+      "element_id": "legend_treatment_label",
+      "operation": "set_text",
+      "expected_text": "Test",
+      "value": "Condition B",
+      "source": {"file": "synthetic_material.md", "locator": "Condition B name, synthetic line 1", "quote": "SYNTHETIC EXAMPLE"}
+    },
+    {
+      "element_id": "legend_treatment_swatch",
+      "operation": "set_style",
+      "attributes": {"fill": "#009E73"},
+      "source": {"file": "synthetic_material.md", "locator": "Condition B color, synthetic line 2", "quote": "SYNTHETIC EXAMPLE"}
+    }
+  ]
+}

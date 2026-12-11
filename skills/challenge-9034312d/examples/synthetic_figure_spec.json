@@ -1,29 +1,15 @@
 {
   "schema_version": "scientific-figure-spec/v1",
   "kind": "diagram",
-  "case_id": "synthetic-layer-layout-not-a-formal-case",
-  "title": "Synthetic source-layer layout — not scientific data",
-  "canvas": {"width_in": 9, "height_in": 4.5, "dpi": 300},
-  "layout": {
-    "mode": "layers",
-    "direction": "LR",
-    "layers": [["inlet"], ["reactor"]]
-  },
+  "case_id": "synthetic-example-not-a-formal-case",
+  "title": "Synthetic apparatus interface example — not scientific data",
+  "canvas": {"width_in": 8, "height_in": 4.5, "dpi": 300},
   "nodes": [
-    {
-      "id": "inlet", "label": "Unit A",
-      "source": {"file": "synthetic_material.md", "locator": "synthetic unit A", "quote": "SYNTHETIC EXAMPLE"}
-    },
-    {
-      "id": "reactor", "label": "Unit B",
-      "source": {"file": "synthetic_material.md", "locator": "synthetic unit B", "quote": "SYNTHETIC EXAMPLE"}
-    }
+    {"id": "inlet", "label": "Unit A", "x": 0.28, "y": 0.55, "w": 0.22, "h": 0.14, "source": {"file": "synthetic_material.md", "locator": "synthetic unit A", "quote": "SYNTHETIC EXAMPLE"}},
+    {"id": "reactor", "label": "Unit B", "x": 0.72, "y": 0.55, "w": 0.22, "h": 0.14, "source": {"file": "synthetic_material.md", "locator": "synthetic unit B", "quote": "SYNTHETIC EXAMPLE"}}
   ],
   "edges": [
-    {
-      "id": "flow", "from": "inlet", "to": "reactor", "kind": "flow", "label": "synthetic flow",
-      "source": {"file": "synthetic_material.md", "locator": "synthetic connection A→B", "quote": "SYNTHETIC EXAMPLE"}
-    }
+    {"id": "flow", "from": "inlet", "to": "reactor", "kind": "flow", "label": "synthetic flow", "source": {"file": "synthetic_material.md", "locator": "synthetic connection A→B", "quote": "SYNTHETIC EXAMPLE"}}
   ],
   "legend": [{"label": "Material flow", "kind": "flow"}]
 }
