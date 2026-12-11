@@ -73,15 +73,22 @@ Layout is a zero-based index across all masters or an exact unique layout name. 
     {
       "slide_number": 2,
       "title": "Corrected slide title",
-      "replacements": [{"find": "old numeric value", "replace": "source-checked value"}],
+      "replacements": [{"find": "old numeric value", "replace": "source-checked value", "shape": "optional shape name", "expected": 2}],
       "notes": "New notes for the edited page",
-      "evidence": [{"file": "paper.pdf", "locator": "p. 4, Table 1", "supports": "The corrected title and replacement value"}]
+      "evidence": [{"file": "paper.pdf", "locator": "p. 4, Table 1", "supports": "The corrected title and both replacement values"}]
+    }
+  ],
+  "retained_pages": [
+    {
+      "slide_number": 1,
+      "evidence": [{"file": "paper.pdf", "locator": "p. 1, Abstract", "supports": "Unmodified study question on slide 1"}],
+      "uncertainty": ""
     }
   ]
 }
 ```
 
-Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio.
+Edit mode always saves to `/app/output/presentation.pptx`; an output path that resolves to, aliases or overwrites `source_deck` is rejected before editing. `slide_number` is 1-based in both `slides` and `retained_pages`, and all listed pages are validated before any output is saved. Replacements cover ordinary text frames, table cells and grouped child shapes. They can cross adjacent ordinary text runs while retaining the first affected run's formatting and all unaffected runs. Soft breaks, fields and tabs are hard boundaries. Use `shape` to restrict matching to a named top-level or grouped child shape and `expected` to require an exact occurrence count. Missing targets, count mismatches and invalid page numbers fail explicitly. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio. Check related values in body text, tables, captions and figures together; the edit operation does not infer which different scientific objects should change.
 
 ## Evidence, notes and output
 
@@ -92,6 +99,9 @@ The builder writes:
 - `presentation.pptx` (reopened after saving);
 - `deck_spec.normalized.json`, `deck_outline.md`;
 - `evidence_map.csv` and `change_log.csv`;
-- `technical_report.json` with actual hashes, layouts, notes status and warnings.
+- for edit mode, `preservation_report.json` comparing every retained page against the source;
+- `technical_report.json` with actual hashes, layouts, notes status, evidence coverage, preservation status and warnings.
+
+In edit mode the outline, evidence map and change log cover every final slide, including retained pages. Tables and grouped child text enter both the outline and before/after change text. Pages without page-level or image evidence are explicitly `unverified`; image-only evidence is mapped without adding a contradictory unverified row. The preservation projection includes layout/master/notes, recursive text/table/group content, run formatting and hyperlinks, shape geometry, picture crop and embedded-image hashes. Generated and legacy source footers are reused on repeat edits to prevent duplicates. Neither these inventories nor `preservation_status=passed` replaces rendered comparison or scientific review.
 
 The renderer writes `rendered/presentation.pdf`, `rendered/slide-1.png` … and `render_report.json`. `saved` and `rendered` are technical states only. Open every slide PNG and inspect it for text overflow, clipping, distorted images, template violations, missing glyphs and inconsistent alignment. Compare each claim, number, unit, figure number and note with the actual source, then record that review separately in `result.json`.

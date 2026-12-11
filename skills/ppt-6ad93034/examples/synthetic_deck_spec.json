@@ -4,6 +4,6 @@
   "mode": "edit",
   "source_deck": "ACTUAL_STARTING_DECK.pptx",
   "slides": [
-    {"slide_number": 1, "title": "Synthetic edited title", "replacements": [{"find": "OLD VALUE", "replace": "SOURCE-CHECKED VALUE"}], "notes": "Synthetic edit example; use actual evidence at runtime.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "supports": "Synthetic edit only"}]}
+    {"slide_number": 1, "title": "Synthetic edited title", "replacements": [{"find": "OLD VALUE", "replace": "SOURCE-CHECKED VALUE", "expected": 1}], "notes": "Synthetic edit example; use actual evidence at runtime.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "supports": "Synthetic edit only"}]}
   ]
 }

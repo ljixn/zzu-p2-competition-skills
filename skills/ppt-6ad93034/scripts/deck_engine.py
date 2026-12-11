@@ -125,14 +125,18 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             })
         replacements = []
         for j, replacement in enumerate(item.get("replacements", [])):
-            require(isinstance(replacement, dict), f"{path}.replacements[{j}]: expected object")
+            rpath = f"{path}.replacements[{j}]"
+            require(isinstance(replacement, dict), f"{rpath}: expected object")
             find = str(replacement.get("find", ""))
             replace = str(replacement.get("replace", ""))
-            require(bool(find), f"{path}.replacements[{j}].find: required")
-            replacements.append({"find": find, "replace": replace})
+            require(bool(find), f"{rpath}.find: required")
+            expected = replacement.get("expected")
+            require(expected is None or (isinstance(expected, int) and not isinstance(expected, bool) and expected > 0), f"{rpath}.expected: positive integer when supplied")
+            shape = str(replacement.get("shape", "")).strip()
+            replacements.append({"find": find, "replace": replace, "expected": expected, "shape": shape})
         slide_number = item.get("slide_number")
         if mode == "edit":
-            require(isinstance(slide_number, int) and slide_number >= 1, f"{path}.slide_number: 1-based number required in edit mode")
+            require(isinstance(slide_number, int) and not isinstance(slide_number, bool) and slide_number >= 1, f"{path}.slide_number: 1-based number required in edit mode")
             require(slide_number not in seen_numbers, f"{path}.slide_number: duplicate")
             seen_numbers.add(slide_number)
         layout = item.get("layout", 1)
@@ -157,6 +161,24 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         require(isinstance(max_slides, int) and max_slides > 0, "max_slides must be positive integer")
         if mode == "build":
             require(len(slides) <= max_slides, f"slide count {len(slides)} exceeds max_slides {max_slides}")
+    retained_raw = raw.get("retained_pages", [])
+    require(isinstance(retained_raw, list), "retained_pages: expected array")
+    require(mode == "edit" or not retained_raw, "retained_pages is only valid in edit mode")
+    retained_pages = []
+    for j, item in enumerate(retained_raw):
+        rpath = f"retained_pages[{j}]"
+        require(isinstance(item, dict), f"{rpath}: expected object")
+        number = item.get("slide_number")
+        require(isinstance(number, int) and not isinstance(number, bool) and number >= 1, f"{rpath}.slide_number: 1-based number required")
+        require(number not in seen_numbers, f"{rpath}.slide_number: duplicates an edited or retained page")
+        seen_numbers.add(number)
+        evidence_raw = item.get("evidence", [])
+        require(isinstance(evidence_raw, list), f"{rpath}.evidence: expected array")
+        retained_pages.append({
+            "slide_number": number,
+            "evidence": [anchor(v, f"{rpath}.evidence[{k}]") for k, v in enumerate(evidence_raw)],
+            "uncertainty": str(item.get("uncertainty", "")).strip(),
+        })
     return {
         "schema_version": SCHEMA_VERSION,
         "case_id": case_id,
@@ -169,6 +191,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         "duration_minutes": raw.get("duration_minutes"),
         "max_slides": max_slides,
         "slides": slides,
+        "retained_pages": retained_pages,
     }
 
 
@@ -187,14 +210,6 @@ def clear_slides(prs: Presentation) -> None:
     for slide_id in list(prs.slides._sldIdLst):
         prs.part.drop_rel(slide_id.rId)
         prs.slides._sldIdLst.remove(slide_id)
-
-
-def iter_text_frames(shape):
-    if getattr(shape, "has_text_frame", False):
-        yield shape.text_frame
-    if getattr(shape, "shape_type", None) == 6:  # group
-        for child in shape.shapes:
-            yield from iter_text_frames(child)
 
 
 def set_shape_text(shape, text: str, font_size: float | None = None, bold: bool = False) -> None:
@@ -263,13 +278,33 @@ def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
         tf.clear()
 
 
-def add_evidence_footer(slide, prs: Presentation, evidence: list[dict[str, str]]) -> None:
+def add_evidence_footer(slide, prs: Presentation, evidence: list[dict[str, str]], replace_existing: bool = False) -> None:
     if not evidence:
         return
     text = "来源：" + "；".join(f"{e['file']} — {e['locator']}" for e in evidence)
     if len(text) > 260:
         text = text[:257] + "…"
-    shape = slide.shapes.add_textbox(int(0.06 * prs.slide_width), int(0.935 * prs.slide_height), int(0.88 * prs.slide_width), int(0.045 * prs.slide_height))
+    existing = []
+    if replace_existing:
+        for candidate in slide.shapes:
+            legacy_position = (
+                getattr(candidate, "has_text_frame", False)
+                and candidate.text.startswith("来源：")
+                and abs(candidate.left - int(0.06 * prs.slide_width)) <= 2
+                and abs(candidate.top - int(0.935 * prs.slide_height)) <= 2
+                and abs(candidate.width - int(0.88 * prs.slide_width)) <= 2
+                and abs(candidate.height - int(0.045 * prs.slide_height)) <= 2
+            )
+            if candidate.name == "Academic Evidence Footer" or legacy_position:
+                existing.append(candidate)
+    for duplicate in existing[1:]:
+        duplicate._element.getparent().remove(duplicate._element)
+    if existing:
+        shape = existing[0]
+    else:
+        shape = slide.shapes.add_textbox(int(0.06 * prs.slide_width), int(0.935 * prs.slide_height), int(0.88 * prs.slide_width), int(0.045 * prs.slide_height))
+    if replace_existing:
+        shape.name = "Academic Evidence Footer"
     set_shape_text(shape, text, 8)
     for p in shape.text_frame.paragraphs:
         for run in p.runs:
@@ -295,30 +330,337 @@ def add_images(slide, prs: Presentation, images: list[dict[str, Any]], warnings:
             warnings.append(f"Image aspect ratio changed unexpectedly: {image['path']}")
 
 
-def replace_text(slide, replacements: list[dict[str, str]], warnings: list[str]) -> tuple[int, set[str]]:
+def contiguous_run_segments(paragraph):
+    """Yield ordinary runs separated by soft breaks, fields or tabs."""
+    run_iterator = iter(paragraph.runs)
+    segment = []
+    for child in paragraph._p:
+        kind = child.tag.rsplit("}", 1)[-1]
+        if kind == "r":
+            segment.append(next(run_iterator))
+        elif kind in {"br", "fld", "tab"} and segment:
+            yield segment
+            segment = []
+    if segment:
+        yield segment
+
+
+def iter_selected_text_frames(shape, selector: str = "", inherited: bool = False):
+    selected = inherited or not selector or shape.name == selector
+    if selected:
+        if getattr(shape, "has_text_frame", False):
+            yield shape.text_frame
+        if getattr(shape, "has_table", False):
+            for row in shape.table.rows:
+                for cell in row.cells:
+                    yield cell.text_frame
+    if getattr(shape, "shape_type", None) == 6:  # group
+        for child in shape.shapes:
+            yield from iter_selected_text_frames(child, selector, selected)
+
+
+def replace_across_runs(runs, find: str, replace: str) -> int:
+    """Replace contiguous run text without flattening unaffected formatting."""
     count = 0
-    found: set[str] = set()
-    for shape in slide.shapes:
-        for tf in iter_text_frames(shape):
-            for p in tf.paragraphs:
-                for run in p.runs:
-                    for replacement in replacements:
-                        if replacement["find"] in run.text:
-                            found.add(replacement["find"])
-                            count += run.text.count(replacement["find"])
-                            run.text = run.text.replace(replacement["find"], replacement["replace"])
-    return count, found
+    cursor = 0
+    while True:
+        runs = list(runs)
+        full_text = "".join(run.text for run in runs)
+        start = full_text.find(find, cursor)
+        if start < 0:
+            return count
+        end = start + len(find)
+        spans = []
+        position = 0
+        for run in runs:
+            spans.append((position, position + len(run.text)))
+            position += len(run.text)
+        start_index = next(i for i, (_, span_end) in enumerate(spans) if span_end > start)
+        end_index = next(i for i, (_, span_end) in enumerate(spans) if span_end > end - 1)
+        start_run = runs[start_index]
+        end_run = runs[end_index]
+        prefix = start_run.text[:start - spans[start_index][0]]
+        suffix = end_run.text[end - spans[end_index][0]:]
+        if start_index == end_index:
+            start_run.text = prefix + replace + suffix
+        else:
+            start_run.text = prefix + replace
+            for index in range(start_index + 1, end_index):
+                runs[index].text = ""
+            end_run.text = suffix
+        count += 1
+        cursor = start + len(replace)
+
+
+def replace_text(slide, replacements: list[dict[str, Any]], warnings: list[str]) -> list[dict[str, Any]]:
+    results = []
+    for replacement in replacements:
+        matched = 0
+        for shape in slide.shapes:
+            for tf in iter_selected_text_frames(shape, replacement["shape"]):
+                for paragraph in tf.paragraphs:
+                    for segment in contiguous_run_segments(paragraph):
+                        matched += replace_across_runs(segment, replacement["find"], replacement["replace"])
+        expected = replacement["expected"]
+        require(matched > 0, f"replacement target not found: {replacement['find'][:80]}")
+        if expected is not None:
+            require(matched == expected, f"replacement target {replacement['find'][:80]!r}: expected {expected} match(es), found {matched}")
+        if expected is None and matched > 1:
+            warnings.append(f"Replacement target matched {matched} locations; set expected to enforce an exact count: {replacement['find'][:60]}")
+        results.append({"find": replacement["find"], "replace": replacement["replace"], "shape": replacement["shape"] or None, "expected": expected, "actual": matched, "status": "applied"})
+    return results
+
+
+def text_frame_record(text_frame) -> list[dict[str, Any]]:
+    paragraphs = []
+    for paragraph in text_frame.paragraphs:
+        runs = []
+        for run in paragraph.runs:
+            try:
+                rgb = str(run.font.color.rgb) if run.font.color.rgb is not None else None
+            except (AttributeError, ValueError):
+                rgb = None
+            try:
+                theme_color = str(run.font.color.theme_color) if run.font.color.theme_color is not None else None
+            except (AttributeError, ValueError):
+                theme_color = None
+            runs.append({
+                "text": run.text,
+                "bold": run.font.bold,
+                "italic": run.font.italic,
+                "underline": str(run.font.underline),
+                "font_name": run.font.name,
+                "font_size_pt": round(run.font.size.pt, 2) if run.font.size else None,
+                "font_rgb": rgb,
+                "font_theme_color": theme_color,
+                "hyperlink": run.hyperlink.address,
+            })
+        paragraphs.append({"level": paragraph.level, "alignment": str(paragraph.alignment), "runs": runs})
+    return paragraphs
+
+
+def shape_record(shape) -> dict[str, Any]:
+    record = {
+        "name": shape.name,
+        "type": str(shape.shape_type),
+        "left": shape.left,
+        "top": shape.top,
+        "width": shape.width,
+        "height": shape.height,
+        "text": shape.text if getattr(shape, "has_text_frame", False) else "",
+        "font_sizes_pt": sorted({round(run.font.size.pt, 2) for p in shape.text_frame.paragraphs for run in p.runs if run.font.size} if getattr(shape, "has_text_frame", False) else []),
+    }
+    if getattr(shape, "has_text_frame", False):
+        record["paragraphs"] = text_frame_record(shape.text_frame)
+    if getattr(shape, "has_table", False):
+        record["table"] = [[{"text": cell.text, "paragraphs": text_frame_record(cell.text_frame)} for cell in row.cells] for row in shape.table.rows]
+    if getattr(shape, "shape_type", None) == 6:  # group
+        record["children"] = [shape_record(child) for child in shape.shapes]
+    crop_values = [getattr(shape, name, None) for name in ("crop_left", "crop_right", "crop_top", "crop_bottom")]
+    if all(value is not None for value in crop_values):
+        record["crop"] = crop_values
+    try:
+        record["image_sha256"] = hashlib.sha256(shape.image.blob).hexdigest()
+    except (AttributeError, ValueError):
+        pass
+    return record
+
+
+def shape_texts(shape: dict[str, Any]):
+    if shape["text"]:
+        yield shape["text"]
+    for row in shape.get("table", []):
+        for cell in row:
+            if cell["text"]:
+                yield cell["text"]
+    for child in shape.get("children", []):
+        yield from shape_texts(child)
+
+
+def page_text(slide: dict[str, Any]) -> str:
+    return "\n".join(text for shape in slide["shapes"] for text in shape_texts(shape))
+
+
+def slide_projection(slide: dict[str, Any]) -> dict[str, Any]:
+    return {key: slide[key] for key in ("layout", "master", "title", "notes", "shapes")}
+
+
+def finalize_edit(spec: dict[str, Any], out_dir: Path, source_path: str, source_hash_before: str,
+                  before: dict[str, Any], after: dict[str, Any], reopened,
+                  notes_status: dict[str, str], replacement_results: dict[str, list[dict[str, Any]]],
+                  warnings: list[str], deck_path: Path) -> dict[str, Any]:
+    targets = {item["slide_number"]: item for item in spec["slides"]}
+    retained = {item["slide_number"]: item for item in spec["retained_pages"]}
+    require(all(number <= len(after["slides"]) for number in retained), "retained_pages slide_number exceeds deck length")
+    before_by_number = {item["slide"]: item for item in before["slides"]}
+
+    evidence_path = out_dir / "evidence_map.csv"
+    outline_path = out_dir / "deck_outline.md"
+    normalized_path = out_dir / "deck_spec.normalized.json"
+    changes_path = out_dir / "change_log.csv"
+    preservation_path = out_dir / "preservation_report.json"
+    normalized_path.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    page_records = []
+    for slide in after["slides"]:
+        number = slide["slide"]
+        target = targets.get(number)
+        retained_page = retained.get(number)
+        evidence = target["evidence"] if target else (retained_page["evidence"] if retained_page else [])
+        image_evidence = target["images"] if target else []
+        has_evidence = bool(evidence or image_evidence)
+        uncertainty = ("" if has_evidence else (retained_page["uncertainty"] if retained_page else "No source mapping supplied for this retained page"))
+        page_records.append({
+            "slide": number,
+            "action": "edited" if target else "retained",
+            "target": target,
+            "evidence": evidence,
+            "image_evidence": image_evidence,
+            "has_evidence": has_evidence,
+            "uncertainty": uncertainty,
+            "before": before_by_number.get(number),
+            "after": slide,
+        })
+
+    fields = ["slide", "action", "title", "claim", "evidence_file", "evidence_locator", "supports", "image_path", "evidence_status", "uncertainty"]
+    with evidence_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for record in page_records:
+            target = record["target"]
+            base = {
+                "slide": record["slide"],
+                "action": record["action"],
+                "title": record["after"]["title"],
+                "claim": target["claim"] if target else "",
+                "evidence_status": "mapped" if record["has_evidence"] else "unverified",
+                "uncertainty": record["uncertainty"],
+            }
+            if record["evidence"]:
+                for evidence in record["evidence"]:
+                    writer.writerow(base | {"evidence_file": evidence["file"], "evidence_locator": evidence["locator"], "supports": evidence["supports"], "image_path": ""})
+            elif not record["has_evidence"]:
+                writer.writerow(base | {"evidence_file": "", "evidence_locator": "", "supports": "", "image_path": ""})
+            if target:
+                for image in target["images"]:
+                    evidence = image["evidence"]
+                    writer.writerow(base | {"evidence_file": evidence["file"], "evidence_locator": evidence["locator"], "supports": evidence["supports"], "image_path": image["path"], "evidence_status": "mapped"})
+
+    lines = [f"# {spec['title'] or 'Academic presentation'}", "", f"- Case: `{spec['case_id']}`", f"- Audience: {spec['audience'] or 'not specified in spec'}", f"- Duration: {spec['duration_minutes'] if spec['duration_minutes'] is not None else 'not specified in spec'} minutes", ""]
+    for record in page_records:
+        target = record["target"]
+        after_slide = record["after"]
+        lines += [f"## Slide {record['slide']}: {after_slide['title']}", "", f"Action: {record['action']}", ""]
+        body_text = [text for shape in after_slide["shapes"] if shape["name"] != "Academic Evidence Footer" for text in shape_texts(shape) if text and text != after_slide["title"] and not text.startswith("来源：")]
+        lines += [f"- {text}" for text in body_text]
+        if after_slide["notes"]:
+            lines += ["", f"Speaker notes: {after_slide['notes']}"]
+        lines += ["", "Evidence:"]
+        if record["evidence"]:
+            lines += [f"- {evidence['file']} — {evidence['locator']}: {evidence['supports']}" for evidence in record["evidence"]]
+        if record["image_evidence"]:
+            lines += [f"- {image['evidence']['file']} — {image['evidence']['locator']}: {image['evidence']['supports']}" for image in record["image_evidence"]]
+        if not record["has_evidence"]:
+            lines += [f"- Unverified. {record['uncertainty']}"]
+        lines += [""]
+    outline_path.write_text("\n".join(lines), encoding="utf-8")
+
+    with changes_path.open("w", encoding="utf-8", newline="") as handle:
+        fields = ["slide", "action", "layout", "title", "replacements", "requested", "applied", "before_text", "after_text"]
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for record in page_records:
+            number = record["slide"]
+            target = record["target"]
+            requested = {"retain": True}
+            applied = {"status": "unchanged"}
+            replacement_items = replacement_results.get(str(number), [])
+            if target:
+                requested = {"title": target["title"], "claim": target["claim"], "bullets": target["bullets"], "notes": target["notes"], "replacements": target["replacements"]}
+                applied = {"status": "completed", "replacements": replacement_items, "notes": notes_status.get(str(number), "unchanged")}
+            writer.writerow({
+                "slide": number,
+                "action": record["action"],
+                "layout": record["after"]["layout"],
+                "title": record["after"]["title"],
+                "replacements": sum(item["actual"] for item in replacement_items),
+                "requested": json.dumps(requested, ensure_ascii=False),
+                "applied": json.dumps(applied, ensure_ascii=False),
+                "before_text": page_text(record["before"]) if record["before"] else "",
+                "after_text": page_text(record["after"]),
+            })
+
+    preservation_rows = []
+    for record in page_records:
+        if record["action"] == "edited":
+            continue
+        before_slide = record["before"]
+        after_slide = record["after"]
+        differences = []
+        if before_slide is None:
+            differences = ["missing_source_slide"]
+        else:
+            before_projection = slide_projection(before_slide)
+            after_projection = slide_projection(after_slide)
+            differences = [key for key in before_projection if before_projection[key] != after_projection[key]]
+        preservation_rows.append({"slide": record["slide"], "preserved": not differences, "differences": differences})
+    preservation_status = "passed" if all(row["preserved"] for row in preservation_rows) else "needs_review"
+    preservation = {
+        "schema_version": "academic-deck-preservation/v1",
+        "case_id": spec["case_id"],
+        "status": preservation_status,
+        "retained_pages": preservation_rows,
+        "technical_scope": "Saved PPTX layout, master, notes, shape geometry, recursive text/table/group content, run formatting, hyperlinks, picture crop and image-content hashes; rendered visual identity requires separate PNG review.",
+    }
+    preservation_path.write_text(json.dumps(preservation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if preservation_status != "passed":
+        warnings.append("One or more retained pages changed during save; inspect preservation_report.json and rendered slides")
+
+    mapped_pages = sum(record["has_evidence"] for record in page_records)
+    source_untouched = sha256(Path(source_path)) == source_hash_before
+    outputs = [deck_path, evidence_path, outline_path, normalized_path, changes_path, preservation_path]
+    report = {
+        "schema_version": "academic-deck-technical-report/v1",
+        "status": "saved" if preservation_status == "passed" and source_untouched else "saved_with_warnings",
+        "case_id": spec["case_id"],
+        "mode": spec["mode"],
+        "slide_count": len(reopened.slides),
+        "slide_masters": len(reopened.slide_masters),
+        "slide_layouts": [slide.slide_layout.name for slide in reopened.slides],
+        "source_deck_sha256": source_hash_before,
+        "source_deck_untouched": source_untouched,
+        "notes_status": notes_status,
+        "evidence_coverage": {"slides": len(page_records), "mapped": mapped_pages, "unverified": len(page_records) - mapped_pages},
+        "preservation_status": preservation_status,
+        "warnings": sorted(set(warnings + after["warnings"])),
+        "outputs": {path.name: {"bytes": path.stat().st_size, "sha256": sha256(path)} for path in outputs},
+        "technical_scope": "PPTX structure and save/reopen checks only; scientific, narrative and visual quality require separate review.",
+    }
+    report_path = out_dir / "technical_report.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return report
 
 
 def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     source_path = spec["template"] if spec["mode"] == "build" else spec["source_deck"]
+    deck_path = (out_dir / "presentation.pptx").resolve()
+    if spec["mode"] == "edit":
+        source_resolved = Path(source_path).resolve()
+        require(deck_path != source_resolved, "output presentation.pptx must not overwrite source_deck")
+        require(not deck_path.exists() or not deck_path.samefile(source_resolved), "output presentation.pptx must not alias source_deck")
+    source_hash_before = sha256(Path(source_path)) if source_path else None
+    before_inspection = inspect_presentation(Path(source_path)) if spec["mode"] == "edit" else None
     prs = Presentation(source_path) if source_path else Presentation()
+    if spec["mode"] == "edit":
+        page_numbers = [item["slide_number"] for item in spec["slides"] + spec["retained_pages"]]
+        require(all(number <= len(prs.slides) for number in page_numbers), "slide_number in slides/retained_pages exceeds deck length")
     if spec["mode"] == "build" and spec["clear_template_slides"]:
         clear_slides(prs)
     warnings: list[str] = []
     change_rows: list[dict[str, Any]] = []
     notes_status: dict[str, str] = {}
+    replacement_results: dict[str, list[dict[str, Any]]] = {}
     if spec["mode"] == "build":
         for i, slide_spec in enumerate(spec["slides"]):
             layout = find_layout(prs, slide_spec["layout"])
@@ -340,10 +682,9 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             number = slide_spec["slide_number"]
             require(number <= len(prs.slides), f"slide_number {number} exceeds deck length {len(prs.slides)}")
             slide = prs.slides[number - 1]
-            replacement_count, replacement_found = replace_text(slide, slide_spec["replacements"], warnings)
-            for replacement in slide_spec["replacements"]:
-                if replacement["find"] not in replacement_found:
-                    warnings.append(f"Slide {number}: replacement target not found in a single text run: {replacement['find'][:60]}")
+            replacement_items = replace_text(slide, slide_spec["replacements"], warnings)
+            replacement_results[str(number)] = replacement_items
+            replacement_count = sum(item["actual"] for item in replacement_items)
             if slide_spec["title"]:
                 if slide.shapes.title is not None:
                     set_shape_text(slide.shapes.title, slide_spec["title"], bold=True)
@@ -353,7 +694,7 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                 add_body(slide, prs, slide_spec)
             add_images(slide, prs, slide_spec["images"], warnings)
             if slide_spec["show_evidence"] and slide_spec["evidence"]:
-                add_evidence_footer(slide, prs, slide_spec["evidence"])
+                add_evidence_footer(slide, prs, slide_spec["evidence"], replace_existing=True)
             if slide_spec["notes"]:
                 notes_status[str(number)] = set_notes(slide, slide_spec["notes"])
             change_rows.append({"slide": number, "action": "edited", "layout": slide.slide_layout.name, "title": slide_spec["title"], "replacements": replacement_count})
@@ -362,11 +703,13 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     unavailable = [k for k, v in notes_status.items() if v == "unavailable"]
     if unavailable:
         warnings.append("Speaker notes could not be written for slides: " + ", ".join(unavailable))
-    deck_path = out_dir / "presentation.pptx"
     prs.save(deck_path)
     # Re-open the saved artifact so the report describes the actual deliverable.
     reopened = Presentation(deck_path)
     inspection = inspect_presentation(deck_path)
+    if spec["mode"] == "edit":
+        return finalize_edit(spec, out_dir, source_path, source_hash_before, before_inspection,
+                             inspection, reopened, notes_status, replacement_results, warnings, deck_path)
     evidence_path = out_dir / "evidence_map.csv"
     with evidence_path.open("w", encoding="utf-8", newline="") as handle:
         fields = ["slide", "title", "claim", "evidence_file", "evidence_locator", "supports", "image_path"]
@@ -432,16 +775,7 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
         except (AttributeError, NotImplementedError):
             warnings.append(f"Slide {i}: notes unavailable through python-pptx")
         for shape in slide.shapes:
-            item = {
-                "name": shape.name,
-                "type": str(shape.shape_type),
-                "left": shape.left,
-                "top": shape.top,
-                "width": shape.width,
-                "height": shape.height,
-                "text": shape.text if getattr(shape, "has_text_frame", False) else "",
-                "font_sizes_pt": sorted({round(run.font.size.pt, 2) for p in shape.text_frame.paragraphs for run in p.runs if run.font.size} if getattr(shape, "has_text_frame", False) else []),
-            }
+            item = shape_record(shape)
             if shape.left < 0 or shape.top < 0 or shape.left + shape.width > prs.slide_width or shape.top + shape.height > prs.slide_height:
                 warnings.append(f"Slide {i}: shape '{shape.name}' exceeds slide bounds")
             if item["text"] and item["font_sizes_pt"] and min(item["font_sizes_pt"]) < 8:
@@ -468,7 +802,7 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
         "layouts": [layout.name for master in prs.slide_masters for layout in master.slide_layouts],
         "slides": slides,
         "warnings": sorted(set(warnings)),
-        "technical_scope": "Bounds/font inventory only; text overflow, clipping, scientific fidelity and visual quality require rendered review.",
+        "technical_scope": "Bounds, recursive content/format and image inventories; text overflow, clipping, scientific fidelity and visual quality require rendered review.",
     }
 
 
