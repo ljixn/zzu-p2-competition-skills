@@ -2,17 +2,29 @@
   "schema_version": "scientific-figure-spec/v1",
   "kind": "diagram",
   "case_id": "synthetic-example-not-a-formal-case",
-  "title": "Synthetic graphical-abstract interface example — not scientific data",
-  "canvas": {"width_in": 10, "height_in": 4.5, "dpi": 300},
+  "title": "SYNTHETIC in-vitro graphical abstract — interface example only",
+  "canvas": {"width_in": 12, "height_in": 7.5, "dpi": 300, "background": "#FFFFFF"},
+  "font": "auto",
+  "groups": [
+    {"id": "panel-question", "label": "A  Research question", "x": 0.25, "y": 0.655, "w": 0.44, "h": 0.47, "shape": "rect", "fill": "#FAFBFC", "stroke": "#9CA3AF", "wrap": 40, "decorative": true},
+    {"id": "panel-method", "label": "B  Method route", "x": 0.75, "y": 0.655, "w": 0.44, "h": 0.47, "shape": "rect", "fill": "#FAFBFC", "stroke": "#9CA3AF", "wrap": 40, "decorative": true},
+    {"id": "panel-result", "label": "C  Core result — mean adhesion (%)", "x": 0.25, "y": 0.245, "w": 0.44, "h": 0.29, "shape": "rect", "fill": "#FAFBFC", "stroke": "#9CA3AF", "wrap": 40, "decorative": true},
+    {"id": "panel-conclusion", "label": "D  Condition-limited conclusion", "x": 0.75, "y": 0.245, "w": 0.44, "h": 0.29, "shape": "rect", "fill": "#FAFBFC", "stroke": "#9CA3AF", "wrap": 40, "decorative": true}
+  ],
   "nodes": [
-    {"id": "question", "label": "Research question", "x": 0.14, "y": 0.55, "w": 0.2, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic question", "quote": "SYNTHETIC EXAMPLE"}},
-    {"id": "method", "label": "Method", "x": 0.38, "y": 0.55, "w": 0.18, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic method", "quote": "SYNTHETIC EXAMPLE"}},
-    {"id": "result", "label": "Core result", "x": 0.62, "y": 0.55, "w": 0.18, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic result", "quote": "SYNTHETIC EXAMPLE"}},
-    {"id": "conclusion", "label": "Scoped conclusion", "x": 0.86, "y": 0.55, "w": 0.2, "h": 0.16, "source": {"file": "synthetic_material.md", "locator": "synthetic conclusion", "quote": "SYNTHETIC EXAMPLE"}}
+    {"id": "question", "label": "Can the synthetic scaffold\nincrease cell adhesion in vitro?", "x": 0.25, "y": 0.65, "w": 0.32, "h": 0.20, "shape": "rounded", "fill": "#EAF2F8", "font_size": 11, "source": {"file": "synthetic_material.md", "locator": "Research question", "quote": "SYNTHETIC EXAMPLE"}},
+    {"id": "seed", "label": "Seed cells on control\nor synthetic scaffold", "x": 0.75, "y": 0.78, "w": 0.32, "h": 0.10, "shape": "rounded", "fill": "#E8F5E9", "font_size": 10, "source": {"file": "synthetic_material.md", "locator": "Methods, step 1"}},
+    {"id": "culture", "label": "Culture for 24 h", "x": 0.75, "y": 0.635, "w": 0.32, "h": 0.09, "shape": "rounded", "fill": "#E8F5E9", "font_size": 10, "source": {"file": "synthetic_material.md", "locator": "Methods, step 2"}},
+    {"id": "measure", "label": "Measure mean adhesion (%)\nn = 3 per condition", "x": 0.75, "y": 0.52, "w": 0.32, "h": 0.10, "wrap": 26, "shape": "rounded", "fill": "#E8F5E9", "font_size": 10, "source": {"file": "synthetic_material.md", "locator": "Methods, step 3"}},
+    {"id": "control", "label": "Control  42.0%", "x": 0.15, "y": 0.30, "w": 0.18, "h": 0.07, "shape": "rect", "fill": "#DCEEF7", "font_size": 9.5, "source": {"file": "synthetic_results.csv", "locator": "row 2; condition=Control; adhesion_percent=42.0; n=3"}},
+    {"id": "scaffold", "label": "X-41  65.0%", "x": 0.1992857142855, "y": 0.20, "w": 0.278571428571, "h": 0.07, "shape": "rect", "fill": "#FCE4D6", "font_size": 9.5, "source": {"file": "synthetic_results.csv", "locator": "row 3; condition=Scaffold X-41; adhesion_percent=65.0; n=3"}},
+    {"id": "conclusion", "label": "Higher adhesion on scaffold\nunder these in-vitro conditions", "x": 0.75, "y": 0.26, "w": 0.36, "h": 0.16, "shape": "rounded", "fill": "#E8F5E9", "font_size": 10.5, "source": {"file": "synthetic_material.md", "locator": "Conclusion", "quote": "The scaffold was associated with higher adhesion under these in-vitro conditions; no in-vivo inference."}}
   ],
   "edges": [
-    {"id": "q-m", "from": "question", "to": "method", "kind": "flow", "decorative": true},
-    {"id": "m-r", "from": "method", "to": "result", "kind": "flow", "decorative": true},
-    {"id": "r-c", "from": "result", "to": "conclusion", "kind": "flow", "decorative": true}
-  ]
+    {"id": "question-to-method", "from": "question", "to": "seed", "kind": "flow", "color": "#6B7280", "decorative": true},
+    {"id": "seed-culture", "from": "seed", "to": "culture", "kind": "flow", "source": {"file": "synthetic_material.md", "locator": "Methods, steps 1–2"}},
+    {"id": "culture-measure", "from": "culture", "to": "measure", "kind": "flow", "source": {"file": "synthetic_material.md", "locator": "Methods, steps 2–3"}},
+    {"id": "result-to-conclusion", "from": "scaffold", "to": "conclusion", "kind": "flow", "color": "#6B7280", "decorative": true}
+  ],
+  "notes": "Zero-baseline bar lengths; means; n = 3 independent replicates per condition. No significance test reported."
 }

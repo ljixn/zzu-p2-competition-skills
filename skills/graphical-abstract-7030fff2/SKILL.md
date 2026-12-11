@@ -13,12 +13,14 @@ description: 当需要把论文或研究材料压缩为“问题—方法—核�
 
 ## 2. 先定主线与面板证据
 
-在 `/app/work/figure_spec.json` 编写 `kind: diagram` 规格，必要时嵌入真实数据图表；字段见 `references/figure_engine.md`。
+在 `/app/work/figure_spec.json` 编写 `kind: diagram` 规格，字段见 `references/figure_engine.md`。单页图形摘要直接用现有 `groups` 组织装饰性阅读区，用 `nodes` 和 `edges` 表达研究内容，不引入新的规格类型；独立数据图表任务使用 `kind: chart`。
 
-- 将研究问题、方法路线、核心结果和结论分配到明确面板或阅读区，保持“问题→方法→结果→结论”的阅读顺序。
-- 只上图理解主线所必需的实体、关系和数值；每个节点、边、分组和数据映射均记录精确来源。
-- 核心结果的颜色、长度、面积或位置编码必须与真实数据一致，图例、单位、比例尺和条件标签不得省略或错配。
-- 结论强度保持原文范围：相关不改成因果，体外结论不扩展为体内疗效，探索性结果不写成确证。
+- 绘制前先在 `/app/work/panel_plan.md` 写四行“问题—方法—核心结果—结论”要点及对应来源，删去与主线无关的细节，再把每行落实为图面阅读区，避免只有通用标题而没有研究内容。
+- 用带 A/B/C/D 标签的 `groups` 划分阅读区并保持“问题→方法→结果→结论”的空间顺序；这些组框只是版面容器，不得冒充细胞区室或其他科学实体。方法步骤按实际先后用边连接，结果位于方法之后，结论位于结果之后。
+- 若 `group` 表示真实细胞区室或空间边界，逐节点复算 `x ± w/2`、`y ± h/2`，确保内部实体完全位于组框内；`rounded` 节点的实际路径会在名义尺寸外增加 box pad 和描边，每侧至少预留 0.012 的归一化净间距，并以最终 SVG 几何而非仅以规格数值验收。核孔等跨界结构必须明确标注为边界实体，不能让普通节点无意越过区室边线。装饰性阅读面板与科学区室使用不同标签和来源状态，不混用二者。
+- 只上图理解主线所必需的实体、关系和数值；每个科学节点、关系边和数据映射均记录精确来源。装饰性阅读区或阅读顺序箭头标记为 `decorative: true`，不与科学因果关系混用。
+- 核心结果优先写出源数据中的具体数值、单位和实验条件。对比数值可在结果阅读区内用共享零基线的矩形节点长度编码：先确定共同左端和最大柱宽，再按数值比例计算每个 `w` 和中心 `x`，在柱内直接标注名称、数值和单位，并在图内注明零基线；不得使用截断比例或任意节点大小制造定量印象。需要用坐标轴、误差棒或连续色阶时使用真实 `kind: chart` 数据，不用装饰柱形替代。
+- 结论强度保持原文范围：相关不改成因果，体外结论不扩展为体内疗效，探索性结果不写成确证。结论文字应说明适用的对象和条件，而非只写“Scoped conclusion”。
 - 细节不足时保留限定或不确定性，不用常见机制、装饰图标或虚构曲线填满画布。
 
 ## 3. 生成与导出
@@ -27,20 +29,18 @@ description: 当需要把论文或研究材料压缩为“问题—方法—核�
 SKILL_ROOT=/skills/weekly-skill
 python3 "$SKILL_ROOT/scripts/figure_engine.py" validate --spec /app/work/figure_spec.json
 python3 "$SKILL_ROOT/scripts/figure_engine.py" build --spec /app/work/figure_spec.json --out /app/output
-# 已有 SVG 的编辑任务：先保留原稿，再渲染编辑副本并交付该副本
-python3 "$SKILL_ROOT/scripts/figure_engine.py" render-svg --svg /app/work/edited.svg --out /app/output --dpi 300
 ```
 
-交付可编辑 SVG、PDF、PNG、`element_map.csv`、规范化规格和技术报告。需要面板级微调时修改规格或 SVG 副本，使用 `label_dx`、`label_dy` 和 `rad` 处理局部避让，再真实导出。`render-svg` 会将 `/app/work/edited.svg` 原样保存为 `/app/output/figure.svg`；不得只交 PDF/PNG 而把最终可编辑版本留在工作目录。
+交付可编辑 SVG、PDF、PNG、`element_map.csv`、规范化规格和技术报告。需要面板级微调时修改规格或 SVG 副本，使用 `label_dx`、`label_dy` 和 `rad` 处理局部避让，再真实导出。
 
 ## 4. 保存后复核
 
 - 逐面板检查“问题—方法—结果—结论”是否均来自论文且互相一致，核对实体、因果方向、数值、单位、图例和结论范围。
 - 实际查看最终 PNG/PDF，检查阅读顺序、视觉焦点、面板标签、文字溢出、遮挡、乱码、比例尺、画布裁切及单页缩小可读性。
-- 重复运行应保持同一语义结构；`exported` 仅是技术状态，不替代科学或视觉验收。编辑任务另核对 `/app/output/figure.svg` 与最终编辑副本逐字节一致，PDF/PNG 反映同一修改，且原始文件未被覆盖。
+- 重复运行应保持同一语义结构；`exported` 仅是技术状态，不替代科学或视觉验收。
 
 ## 5. 正式结果
 
 依据当前 `output_contract` 写 `/app/output/result.json`，保留全部必需字段、类型与 `case_id`，并链接最终图稿、导出件、来源/修改记录。主结果和正式字段必须描述同一最终版本；材料缺失、结果未报告和视觉复核限制分别说明。
 
-`examples/synthetic_figure_spec.json` 是合成接口示例，不是正式案例答案。
+`examples/synthetic_figure_spec.json` 展示沿用现有 `diagram` 接口的四区布局、方法顺序、真实数值/单位和条件受限结论；它是明确标注的合成接口示例，不是正式案例答案。

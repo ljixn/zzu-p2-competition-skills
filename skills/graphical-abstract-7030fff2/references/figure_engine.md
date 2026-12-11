@@ -12,8 +12,6 @@ python3 scripts/figure_engine.py render-svg --svg /app/work/edited.svg --out /ap
 
 Dependencies: Python 3, Matplotlib, NumPy and Pillow. `render-svg` additionally uses CairoSVG. No network access is used. If CairoSVG is unavailable, use the native builder or an actually available SVG renderer and record the limitation.
 
-`render-svg` preserves the edited source as `figure.svg` in the output directory, byte-identical to the input SVG, in addition to PDF/PNG and the technical report. If the input already is that output path, it is left in place rather than copied onto itself. The report records the source hash, editable-source delivery/preservation and all three artifact hashes.
-
 ## Shared fields
 
 ```json

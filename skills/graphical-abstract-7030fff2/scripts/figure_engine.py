@@ -13,7 +13,6 @@ import json
 import math
 import os
 import re
-import shutil
 import sys
 import textwrap
 import warnings as warnings_module
@@ -588,9 +587,6 @@ def render_svg(svg_path: Path, out_dir: Path, dpi: int) -> dict[str, Any]:
     require(root.tag.endswith("svg"), "input is not an SVG document")
     text_count = sum(1 for el in root.iter() if el.tag.endswith("text"))
     out_dir.mkdir(parents=True, exist_ok=True)
-    delivered_svg_path = out_dir / "figure.svg"
-    if svg_path.resolve() != delivered_svg_path.resolve():
-        shutil.copyfile(svg_path, delivered_svg_path)
     try:
         import cairosvg
     except ImportError as exc:
@@ -606,12 +602,9 @@ def render_svg(svg_path: Path, out_dir: Path, dpi: int) -> dict[str, Any]:
         "schema_version": "scientific-figure-technical-report/v1",
         "status": "exported",
         "source_svg": svg_path.name,
-        "source_svg_sha256": sha256(svg_path),
-        "editable_source_delivered": True,
-        "editable_source_preserved": delivered_svg_path.read_bytes() == svg_path.read_bytes(),
         "editable_text_elements": text_count,
         "png_pixels": pixels,
-        "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in [delivered_svg_path, pdf_path, png_path]},
+        "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in [pdf_path, png_path]},
         "technical_scope": "SVG XML and export checks only; scientific semantics and rendered visual quality require separate agent review.",
     }
     (out_dir / "technical_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
