@@ -18,7 +18,7 @@ description: 当需要从论文或实验材料生成/编辑生物机制图、信
 - 每个非装饰节点必须填写 `entity_type`，区分基因、转录本、蛋白、复合物、家族、细胞类型和小分子等；`source_label` 保留来源原名，显示名规范化时不得丢失原名。物种、实体 ID、修饰状态和同义名仅在有依据时填写，不仅凭大小写判断基因/蛋白，不用同义名擅自合并不同实体。
 - 用 `groups` 表达细胞外、膜、胞质、细胞核等真实区室；已定位节点填写 `compartment`，并以 `placement: inside` 或 `boundary` 表示区内或跨膜。跨膜蛋白可使用横跨薄 `membrane` 组的节点，转运方向必须来自材料；定位不明时留空并报告，不凭常见通路补画。
 - `activation` 用实线箭头，`inhibition` 用实线 T 端，`binding` 用无箭头实线；`modification` 用虚线箭头并写明磷酸化/泛素化等具体修饰和位点（来源有时），`transport` 用点划箭头并标明方向，`recruitment` 用长划点线空心箭头。主图与图例必须呈现相同的端点和线型；每种实际使用的非装饰关系都必须进入图例，不得漏掉反馈或依赖关系。
-- 分支、汇合和反馈环逐条填写 `from`、`to`、`kind` 与来源；不确定关系保留原有限定词，不用实线确定箭头替代。
+- 分支、汇合和反馈环逐条填写 `from`、`to`、`kind` 与来源；不确定关系保留原有限定词，不用实线确定箭头替代。互为反向的边和自反馈可省略 `rad`，引擎会自动分离互反边并画出默认自环；已有明确布局要求时显式填写 `rad`，并检查标签与端点不重叠。
 - 颜色、节点大小或线宽若编码表达量、显著性、置信度或时间点，必须有真实数据与对应图例。
 
 ## 3. 构建可编辑图稿
@@ -38,7 +38,7 @@ python3 "$SKILL_ROOT/scripts/svg_editor.py" inspect --svg /app/work/original.svg
 python3 "$SKILL_ROOT/scripts/svg_editor.py" edit --svg /app/work/original.svg --edits /app/work/svg_edits.json --element-map /app/work/original_element_map.csv --out /app/output --dpi 300
 ```
 
-每次编辑使用新的空输出目录。保留 `source_original.svg`、编辑后 `figure.svg`、真实 PDF/PNG、`change_log.csv` 和更新后的来源映射。含多个 `<tspan>` 的标签先读取盘点中的 `text_segments`；需保留分行、局部斜体或上下标时，按原文字槽提供等长 `new_text` 数组，不得为改字删除原 span 结构。目标已变化或输出不完整时不得沿用旧成功结果。
+每次编辑使用新的空输出目录。保留 `source_original.svg`、编辑后 `figure.svg`、真实 PDF/PNG、`change_log.csv` 和更新后的来源映射。目标已变化或输出不完整时不得沿用旧成功结果。
 
 ## 4. 语义与视觉复核
 

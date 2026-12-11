@@ -76,20 +76,6 @@ def find_id(root: ET.Element, element_id: str) -> ET.Element:
     return matches[0]
 
 
-def direct_text_slots(text_element: ET.Element) -> list[ET.Element]:
-    """Return editable direct-text slots without discarding empty tspans.
-
-    Indentation-only text on the parent is formatting, not a visible segment.
-    Empty tspans remain addressable so repeated edits can repopulate them.
-    """
-    tspans = [el for el in text_element.iter() if el is not text_element and local_name(el.tag) == "tspan"]
-    slots: list[ET.Element] = []
-    if not tspans or (text_element.text is not None and text_element.text.strip()):
-        slots.append(text_element)
-    slots.extend(tspans)
-    return slots
-
-
 def source_anchor(value: Any, path: str) -> dict[str, str]:
     require(isinstance(value, dict), f"{path}: source object required")
     file_value = str(value.get("file", "")).strip()
@@ -163,28 +149,11 @@ def apply_edits(root: ET.Element, edits: list[dict[str, Any]]) -> list[dict[str,
             require(isinstance(operation.get("expected_old"), str), f"{path}.expected_old: exact current text required")
             require(old == operation["expected_old"], f"{path}: stale target text; expected {operation['expected_old']!r}, found {old!r}")
             new = operation.get("new_text")
-            require(isinstance(new, (str, list)), f"{path}.new_text: non-empty string or per-segment string array required")
-            slots = direct_text_slots(text_element)
-            require(bool(slots), f"{path}: no editable text slots found")
-            if isinstance(new, list):
-                require(all(isinstance(value, str) for value in new), f"{path}.new_text: every segment must be a string")
-                require(len(new) == len(slots), f"{path}.new_text: expected {len(slots)} segments from the current text/tspan slots, found {len(new)}")
-                values = new
-            elif len(slots) == 1:
-                values = [new]
-            elif "\n" in new:
-                values = new.splitlines()
-                require(len(values) == len(slots), f"{path}.new_text: expected {len(slots)} lines for the current text/tspan slots, found {len(values)}; use a per-segment array for explicit mapping")
-            else:
-                # A legacy single-string edit replaces the complete visible label.
-                # Keep every tspan and its geometry/style, but clear later slots so
-                # their old text does not remain unintentionally.
-                values = [new] + [""] * (len(slots) - 1)
-            require(any(value.strip() for value in values), f"{path}.new_text: at least one non-empty segment required")
-            for slot, value in zip(slots, values, strict=True):
-                slot.text = value
-            log_new = new if isinstance(new, str) else json.dumps(new, ensure_ascii=False)
-            rows.append(log_row(index, operation, "text", old, log_new))
+            require(isinstance(new, str) and bool(new.strip()), f"{path}.new_text: non-empty string required")
+            for child in list(text_element):
+                text_element.remove(child)
+            text_element.text = new
+            rows.append(log_row(index, operation, "text", old, new))
         elif op == "set_attr":
             attribute = str(operation.get("attribute", "")).strip()
             require(attribute in ALLOWED_ATTRIBUTES, f"{path}.attribute: unsupported or unsafe attribute {attribute!r}")
@@ -231,8 +200,7 @@ def update_element_map(source_path: Path, edits: list[dict[str, Any]], output_pa
             row[field] = value
         if operation["op"] == "set_text":
             require("label" in fieldnames, "element map lacks label column")
-            new_text = operation["new_text"]
-            row["label"] = new_text if isinstance(new_text, str) else "".join(new_text)
+            row["label"] = operation["new_text"]
     with output_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
@@ -246,18 +214,11 @@ def inspect_svg(svg_path: Path) -> dict[str, Any]:
         element_id = element.get("id")
         if not element_id:
             continue
-        text_elements = [el for el in element.iter() if local_name(el.tag) == "text"]
-        text_values = ["".join(el.itertext()) for el in text_elements]
-        text_segments = [[{
-            "tag": local_name(slot.tag),
-            "id": slot.get("id"),
-            "text": slot.text or "",
-        } for slot in direct_text_slots(text_element)] for text_element in text_elements]
+        text_values = ["".join(el.itertext()) for el in element.iter() if local_name(el.tag) == "text"]
         elements.append({
             "element_id": element_id,
             "tag": local_name(element.tag),
             "text": text_values if text_values else None,
-            "text_segments": text_segments if text_segments else None,
             "transform": element.get("transform"),
         })
     return {

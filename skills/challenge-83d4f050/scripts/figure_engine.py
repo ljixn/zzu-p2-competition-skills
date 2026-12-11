@@ -237,6 +237,7 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
             require(center_within_expanded and (touches_vertical or touches_horizontal),
                     f"{path}: boundary node must intersect the membrane/compartment boundary; do not place it wholly inside another region")
     edges: list[dict[str, Any]] = []
+    rad_explicit: list[bool] = []
     for i, edge in enumerate(spec.get("edges", [])):
         path = f"edges[{i}]"
         require(isinstance(edge, dict), f"{path}: expected object")
@@ -265,8 +266,34 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
             "source": anchor(edge.get("source"), f"{path}.source", required=edge.get("decorative", False) is not True),
             "decorative": edge.get("decorative", False) is True,
         })
+        rad_explicit.append("rad" in edge)
     edge_ids = [e["id"] for e in edges]
     require(len(edge_ids) == len(set(edge_ids)), "edge ids must be unique")
+    # Preserve explicit routing. Only unresolved feedback geometry is changed:
+    # reciprocal edges otherwise share one straight path, and a self-edge with
+    # the default rad=0 is merely a horizontal segment, not a readable loop.
+    directed: dict[tuple[str, str], list[int]] = {}
+    for index, edge in enumerate(edges):
+        if edge["from"] == edge["to"] and not rad_explicit[index] and not edge["decorative"]:
+            edge["rad"] = 0.9
+            edge["auto_self_loop"] = True
+        elif not edge["decorative"]:
+            directed.setdefault((edge["from"], edge["to"]), []).append(index)
+    for (src, dst), forward_indices in directed.items():
+        if src >= dst:
+            continue
+        reverse_indices = directed.get((dst, src), [])
+        if len(forward_indices) != 1 or len(reverse_indices) != 1:
+            continue
+        forward, reverse = forward_indices[0], reverse_indices[0]
+        if rad_explicit[forward] or rad_explicit[reverse]:
+            continue
+        edges[forward]["rad"] = 0.22
+        edges[forward]["auto_separated"] = True
+        # The same signed rad places reversed endpoints on opposite physical
+        # sides of the pair. Opposite signs would retrace the same curve.
+        edges[reverse]["rad"] = 0.22
+        edges[reverse]["auto_separated"] = True
     legend = []
     for i, item in enumerate(spec.get("legend", [])):
         require(isinstance(item, dict), f"legend[{i}]: expected object")
@@ -482,7 +509,17 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
             bar.set_gid("edge-inhibition-bar-" + edge["id"])
             ax.add_line(bar)
         if edge["label"]:
-            label = ax.text((start[0]+end[0])/2 + edge["label_dx"], (start[1]+end[1])/2 + edge["label_dy"], edge["label"], ha="center", va="bottom", fontsize=8.5, color=edge["color"], zorder=6, bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 0.5})
+            label_x = (start[0] + end[0]) / 2 + edge["label_dx"]
+            label_y = (start[1] + end[1]) / 2 + edge["label_dy"]
+            if edge.get("auto_separated"):
+                dx, dy = end[0] - start[0], end[1] - start[1]
+                length = math.hypot(dx, dy) or 1
+                offset = edge["rad"] * length * 0.5
+                label_x -= -dy / length * offset
+                label_y -= dx / length * offset
+            if edge.get("auto_self_loop"):
+                label_y += 0.055
+            label = ax.text(label_x, label_y, edge["label"], ha="center", va="bottom", fontsize=8.5, color=edge["color"], zorder=6, bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 0.5})
             label.set_gid("edge-label-" + edge["id"])
     for node in spec["nodes"]:
         draw_node(ax, node)

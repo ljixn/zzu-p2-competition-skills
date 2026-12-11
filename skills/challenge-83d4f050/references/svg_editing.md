@@ -11,7 +11,7 @@ python3 "$SKILL_ROOT/scripts/svg_editor.py" inspect \
   --out /app/work/svg_inventory.json
 ```
 
-The inventory lists stable element IDs, enclosed text, direct text/tspan segments and transforms. Read the original material and the case workorder before choosing an edit. IDs such as `node-label-A` and map IDs such as `A` are examples only; use the inventory and `text_segments` from the current file.
+The inventory lists stable element IDs, enclosed text and transforms. Read the original material and the case workorder before choosing an edit. IDs such as `node-label-A` and map IDs such as `A` are examples only; use the inventory from the current file.
 
 ## 2. Write a source-bound edit file
 
@@ -40,7 +40,7 @@ Every operation requires `source.file` and `source.locator`; the source may be t
 
 Operations:
 
-- `set_text`: target an ID containing exactly one `<text>` element. `expected_old` must equal the complete current text. For ordinary single-slot text, `new_text` is a non-empty string. Existing `<tspan>` elements and their IDs, coordinates and styles are never deleted. For a multi-slot label, a single string puts the complete replacement in the first slot and clears later text while retaining those spans; matching newlines may distribute lines across all slots. To preserve intentional multi-segment content, supply `new_text` as an array with exactly one string per inventoried text/tspan slot (empty strings are allowed, but not an entirely empty label). Inspect `text_segments` before choosing the array.
+- `set_text`: target an ID containing exactly one `<text>` element. `expected_old` must equal the complete current text and `new_text` must be non-empty.
 - `set_attr`: provide `attribute`, `expected_old` and string `new_value`. Use `expected_old: null` only when the attribute must be absent. Allowed attributes cover geometry (`x`, `y`, `d`, `points`, etc.), `transform`, paint/style and font properties. IDs and external-resource references cannot be changed.
 - `translate`: provide numeric `dx`, `dy` and the current `transform` as `expected_old` (`null` if absent). The translation is prepended without discarding an existing transform. Move a node shape and its label consistently when they have separate IDs.
 
