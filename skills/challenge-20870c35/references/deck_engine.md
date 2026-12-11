@@ -11,10 +11,23 @@
 
 No network access is used. If a required runtime dependency is missing, report it honestly; do not claim that a PPTX/PDF/PNG was generated.
 
+## Plan report goal, audience and Q&A first
+
+For a full presentation, use `academic-deck-spec/v2` and compile it before building. The v2 contract is in `references/presentation_planning.md`.
+
+```bash
+python3 scripts/plan_deck.py --spec /app/work/deck_spec.json --out /app/output/planning
+python3 scripts/deck_engine.py build --spec /app/output/planning/build_spec.json --out /app/output
+python3 scripts/render_deck.py --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
+python3 scripts/deck_engine.py inspect --deck /app/output/presentation.pptx --out /app/output/deck_inspection.json
+```
+
+The planner emits `presentation_plan.json`, `coverage_report.json`, `qa_map.csv` and `content_decisions.csv` alongside `build_spec.json`. These expose goal/audience/page/Q&A decisions but do not replace source or visual review. Use the direct v1 example below only for legacy construction or a small source-preserving patch.
+
 ## Build from an actual template
 
 ```bash
-python3 scripts/deck_engine.py build --spec /app/work/deck_spec.json --out /app/output
+python3 scripts/deck_engine.py build --spec /app/work/deck_spec_v1.json --out /app/output
 python3 scripts/render_deck.py --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 python3 scripts/deck_engine.py inspect --deck /app/output/presentation.pptx --out /app/output/deck_inspection.json
 ```
