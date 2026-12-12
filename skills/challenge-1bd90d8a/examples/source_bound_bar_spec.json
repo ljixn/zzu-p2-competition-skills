@@ -1,0 +1,29 @@
+{
+  "schema_version": "scientific-figure-spec/v1",
+  "kind": "chart",
+  "case_id": "synthetic-source-bound-example",
+  "title": "Synthetic source-bound grouped bar chart",
+  "canvas": {"width_in": 7, "height_in": 4.5, "dpi": 300},
+  "chart": {
+    "type": "bar",
+    "data_source": {"file": "synthetic_chart_data.csv"},
+    "x_column": "condition",
+    "x_label": "Synthetic condition",
+    "y_label": "Signal (synthetic units)",
+    "series": [
+      {
+        "name": "Synthetic control",
+        "y_column": "control_response",
+        "yerr_column": "control_se",
+        "error_meaning": "Synthetic SE supplied by the input; no statistical recalculation"
+      },
+      {
+        "name": "Synthetic treated",
+        "y_column": "treated_response",
+        "yerr_low_column": "treated_low",
+        "yerr_high_column": "treated_high",
+        "error_meaning": "Synthetic asymmetric limits supplied by the input"
+      }
+    ]
+  }
+}

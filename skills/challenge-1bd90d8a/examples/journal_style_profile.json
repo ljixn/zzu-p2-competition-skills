@@ -1,0 +1,18 @@
+{
+  "description": "Synthetic style example. Use task- or journal-specified values when provided; this is not a journal endorsement.",
+  "canvas": {"width_in": 3.5, "height_in": 3.0, "dpi": 600},
+  "font": "auto",
+  "style": {
+    "font_size": 8,
+    "label_size": 9,
+    "title_size": 10,
+    "tick_size": 8,
+    "legend_size": 7,
+    "panel_label_size": 10,
+    "line_width": 1.0,
+    "marker_size": 3.5,
+    "cap_size": 2.5,
+    "grid": false,
+    "legend_location": "best"
+  }
+}

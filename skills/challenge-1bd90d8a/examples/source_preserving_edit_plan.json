@@ -1,0 +1,22 @@
+{
+  "schema_version": "source-preserving-svg-edit-plan/v1",
+  "case_id": "synthetic-source-preserving-edit-example",
+  "edits": [
+    {
+      "selector": {"id": "text_11"},
+      "operation": "set_text",
+      "expected_old": "Synthetic source-bound grouped bar chart",
+      "value": "Synthetic revised grouped bar chart",
+      "reason": "Synthetic workorder requests a revised title while retaining the graph structure.",
+      "source": {"file": "source_preserving_edit_plan.json", "locator": "synthetic title-edit instruction"}
+    },
+    {
+      "selector": {"id": "text_10"},
+      "operation": "set_text",
+      "expected_old": "Signal (synthetic units)",
+      "value": "Response (synthetic units)",
+      "reason": "Synthetic workorder requests terminology harmonization; numeric values and units are unchanged.",
+      "source": {"file": "source_preserving_edit_plan.json", "locator": "synthetic axis-label instruction"}
+    }
+  ]
+}
