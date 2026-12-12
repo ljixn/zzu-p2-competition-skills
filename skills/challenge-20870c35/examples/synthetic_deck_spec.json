@@ -10,6 +10,6 @@
   "max_slides": 2,
   "slides": [
     {"layout": "Title Slide", "title": "Synthetic report goal", "evidence_optional": true, "notes_optional": true},
-    {"layout": "Title and Content", "title": "One claim matched to the synthetic audience", "claim": "State only what the actual evidence supports", "bullets": ["Prepare source-backed answers for likely questions"], "notes": "Explain the transition and likely follow-up question; do not repeat the slide verbatim.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "supports": "Synthetic audience-adaptation example"}]}
+    {"layout": "Title and Content", "title": "One claim matched to the synthetic audience", "claim": "State only what the actual evidence supports", "bullets": ["Prepare source-backed answers for likely questions"], "notes": "Explain the transition and likely follow-up question; do not repeat the slide verbatim.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "supports": "Synthetic audience-adaptation example", "source_excerpt": "Synthetic audience-adaptation example; replace this interface placeholder with an exact excerpt from the actual case material."}]}
   ]
 }
