@@ -13,15 +13,17 @@ description: 当需要从论文或实验材料生成/编辑生物机制图、信
 
 ## 2. 实体—区室—关系规格
 
-在 `/app/work/figure_spec.json` 编写 `kind: diagram` 规格，字段见 `references/figure_engine.md`。
+新建图或既有图的主体结构必须重建时，在 `/app/work/figure_spec.json` 编写 `kind: diagram` 规格，字段见 `references/figure_engine.md`。既有 SVG 只需局部修订时，跳过整图重建规格，直接依据原稿和 `element_map.csv` 准备局部编辑单；不得为了套用新建流程而重画可保留的源稿。
 
 - 每个非装饰节点必须填写 `entity_type`，区分基因、转录本、蛋白、复合物、家族、细胞类型和小分子等；`source_label` 保留来源原名，显示名规范化时不得丢失原名。物种、实体 ID、修饰状态和同义名仅在有依据时填写，不仅凭大小写判断基因/蛋白，不用同义名擅自合并不同实体。
 - 用 `groups` 表达细胞外、膜、胞质、细胞核等真实区室；已定位节点填写 `compartment`，并以 `placement: inside` 或 `boundary` 表示区内或跨膜。跨膜蛋白可使用横跨薄 `membrane` 组的节点，转运方向必须来自材料；定位不明时留空并报告，不凭常见通路补画。
 - `activation` 用实线箭头，`inhibition` 用实线 T 端，`binding` 用无箭头实线；`modification` 用虚线箭头并写明磷酸化/泛素化等具体修饰和位点（来源有时），`transport` 用点划箭头并标明方向，`recruitment` 用长划点线空心箭头。主图与图例必须呈现相同的端点和线型；每种实际使用的非装饰关系都必须进入图例，不得漏掉反馈或依赖关系。
-- 分支、汇合和反馈环逐条填写 `from`、`to`、`kind` 与来源；不确定关系保留原有限定词，不用实线确定箭头替代。互为反向的边和自反馈可省略 `rad`，引擎会自动分离互反边并画出默认自环；已有明确布局要求时显式填写 `rad`，并检查标签与端点不重叠。
+- 分支、汇合和反馈环逐条填写 `from`、`to`、`kind` 与来源；不确定关系保留原有限定词，不用实线确定箭头替代。
 - 颜色、节点大小或线宽若编码表达量、显著性、置信度或时间点，必须有真实数据与对应图例。
 
 ## 3. 构建可编辑图稿
+
+仅新建或主体重建时执行整图构建：
 
 ```bash
 SKILL_ROOT=/skills/weekly-skill
@@ -31,7 +33,7 @@ python3 "$SKILL_ROOT/scripts/figure_engine.py" build --spec /app/work/figure_spe
 
 保存 SVG、PDF、PNG、`element_map.csv`、规范化规格和技术报告。需要调整新建图的节点、边或文字时修改规格，保持每个科学元素的来源映射；用 `label_dx`、`label_dy` 和 `rad` 消除局部遮挡，而不是删除关系。
 
-编辑既有 SVG 时，按 `references/svg_editing.md` 先盘点真实元素 ID，再执行带预期旧值和来源的编辑单：
+仅对既有 SVG 做局部编辑时，按 `references/svg_editing.md` 先盘点真实元素 ID，再执行带预期旧值和来源的编辑单；此分支不运行整图构建：
 
 ```bash
 python3 "$SKILL_ROOT/scripts/svg_editor.py" inspect --svg /app/work/original.svg --out /app/work/svg_inventory.json
