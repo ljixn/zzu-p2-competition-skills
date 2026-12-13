@@ -74,6 +74,22 @@ def normalized_box(raw: Any, path: str) -> dict[str, float] | None:
     return box
 
 
+def automatic_body_box(images: list[dict[str, Any]], path: str) -> dict[str, float]:
+    """Derive a side text column only when image geometry leaves a readable one."""
+    min_image_left = min(image["box"]["x"] for image in images)
+    max_image_right = max(image["box"]["x"] + image["box"]["w"] for image in images)
+    candidates = []
+    left_width = round(min_image_left - 0.08 - 0.04, 6)
+    if left_width >= 0.28:
+        candidates.append({"x": 0.08, "y": 0.24, "w": left_width, "h": 0.61})
+    right_x = round(max_image_right + 0.04, 6)
+    right_width = round(0.92 - right_x, 6)
+    if right_width >= 0.28:
+        candidates.append({"x": right_x, "y": 0.24, "w": right_width, "h": 0.61})
+    require(candidates, f"{path}.body_box: required because images do not leave a readable non-overlapping text column")
+    return max(candidates, key=lambda box: box["w"])
+
+
 def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     require(isinstance(raw, dict), "spec must be a JSON object")
     require(raw.get("schema_version") == SCHEMA_VERSION, f"schema_version must be {SCHEMA_VERSION}")
@@ -137,6 +153,9 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             seen_numbers.add(slide_number)
         layout = item.get("layout", 1)
         require(isinstance(layout, (str, int)) and not isinstance(layout, bool), f"{path}.layout: layout name or zero-based index required")
+        body_box = normalized_box(item.get("body_box"), f"{path}.body_box")
+        if mode == "build" and body_box is None and (claim or bullets) and images:
+            body_box = automatic_body_box(images, path)
         slides.append({
             "slide_number": slide_number,
             "layout": layout,
@@ -149,7 +168,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             "evidence_optional": item.get("evidence_optional", False) is True,
             "images": images,
             "replacements": replacements,
-            "body_box": normalized_box(item.get("body_box"), f"{path}.body_box"),
+            "body_box": body_box,
             "show_evidence": item.get("show_evidence", True) is True,
         })
     max_slides = raw.get("max_slides")
