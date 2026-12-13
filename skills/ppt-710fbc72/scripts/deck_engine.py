@@ -13,6 +13,7 @@ import json
 import math
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -117,10 +118,13 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             require(resolved.is_file(), f"{ipath}.path: image not found")
             box = normalized_box(image.get("box"), ipath + ".box")
             require(box is not None, f"{ipath}.box: required normalized x/y/w/h")
+            caption = str(image.get("caption", "")).strip()
+            require(len(caption) <= 180, f"{ipath}.caption: maximum 180 characters; use a concise source-faithful caption")
             images.append({
                 "path": str(resolved),
                 "box": box,
                 "alt_text": str(image.get("alt_text", "")).strip(),
+                "caption": caption,
                 "evidence": anchor(image.get("evidence"), ipath + ".evidence"),
             })
         replacements = []
@@ -137,9 +141,6 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             seen_numbers.add(slide_number)
         layout = item.get("layout", 1)
         require(isinstance(layout, (str, int)) and not isinstance(layout, bool), f"{path}.layout: layout name or zero-based index required")
-        body_placeholder_idx = item.get("body_placeholder_idx")
-        if body_placeholder_idx is not None:
-            require(isinstance(body_placeholder_idx, int) and not isinstance(body_placeholder_idx, bool) and body_placeholder_idx >= 0, f"{path}.body_placeholder_idx: non-negative integer required")
         slides.append({
             "slide_number": slide_number,
             "layout": layout,
@@ -153,7 +154,6 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             "images": images,
             "replacements": replacements,
             "body_box": normalized_box(item.get("body_box"), f"{path}.body_box"),
-            "body_placeholder_idx": body_placeholder_idx,
             "show_evidence": item.get("show_evidence", True) is True,
         })
     max_slides = raw.get("max_slides")
@@ -227,13 +227,7 @@ def set_notes(slide, notes: str) -> str:
 
 
 def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
-    selector = spec["body_placeholder_idx"]
-    if selector is None:
-        body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
-    else:
-        body = next((s for s in slide.placeholders if s.placeholder_format.idx == selector), None)
-        require(body is not None, f"body_placeholder_idx {selector} is not present in the selected slide layout")
-        require(body.placeholder_format.type in (2, 7), f"body_placeholder_idx {selector} is not a body/object placeholder")
+    body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
     box = spec["body_box"] or {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
     if body is None:
         body = slide.shapes.add_textbox(int(box["x"] * prs.slide_width), int(box["y"] * prs.slide_height), int(box["w"] * prs.slide_width), int(box["h"] * prs.slide_height))
@@ -293,16 +287,40 @@ def add_images(slide, prs: Presentation, images: list[dict[str, Any]], warnings:
         y = box["y"] * prs.slide_height
         w = box["w"] * prs.slide_width
         h = box["h"] * prs.slide_height
+        caption = image["caption"]
+        caption_height = 0.0
+        if caption:
+            font_size = 10.0
+            width_pt = w / 12700
+            chars_per_line = max(1, width_pt / (font_size * 0.55))
+            caption_lines = sum(max(1, math.ceil(sum(2 if unicodedata.east_asian_width(ch) in {"W", "F"} else 1 for ch in line) / chars_per_line)) for line in caption.splitlines())
+            require(caption_lines <= 3, f"caption needs more than 3 lines: {image['path']}; shorten it or widen the image box")
+            caption_height = max((caption_lines * font_size * 1.25 + 4) * 12700, 0.03 * prs.slide_height)
+            require(caption_height < 0.30 * h, f"caption leaves too little image height: {image['path']}; enlarge the image box or shorten the caption")
+        image_height = h - caption_height - (2 * 12700 if caption else 0)
         with Image.open(image["path"]) as im:
             iw, ih = im.size
         require(iw > 0 and ih > 0, f"invalid image dimensions: {image['path']}")
-        scale = min(w / iw, h / ih)
+        scale = min(w / iw, image_height / ih)
         actual_w, actual_h = iw * scale, ih * scale
-        actual_x, actual_y = x + (w - actual_w) / 2, y + (h - actual_h) / 2
+        actual_x, actual_y = x + (w - actual_w) / 2, y + (image_height - actual_h) / 2
         picture = slide.shapes.add_picture(image["path"], int(actual_x), int(actual_y), int(actual_w), int(actual_h))
         picture.name = image["alt_text"] or Path(image["path"]).stem
         if abs((actual_w / actual_h) / (iw / ih) - 1) > 0.001:
             warnings.append(f"Image aspect ratio changed unexpectedly: {image['path']}")
+        if caption:
+            caption_shape = slide.shapes.add_textbox(int(x), int(y + h - caption_height), int(w), int(caption_height))
+            caption_shape.name = "Caption: " + (image["alt_text"] or Path(image["path"]).stem)
+            caption_shape.text_frame.margin_left = 0
+            caption_shape.text_frame.margin_right = 0
+            caption_shape.text_frame.margin_top = 0
+            caption_shape.text_frame.margin_bottom = 0
+            set_shape_text(caption_shape, caption, 10)
+            for p in caption_shape.text_frame.paragraphs:
+                p.space_after = Pt(0)
+                p.line_spacing = 1.0
+                for run in p.runs:
+                    run.font.color.rgb = RGBColor(0x35, 0x3F, 0x4A)
 
 
 def replace_text(slide, replacements: list[dict[str, str]], warnings: list[str]) -> tuple[int, set[str]]:
@@ -450,10 +468,6 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
                 "width": shape.width,
                 "height": shape.height,
                 "text": shape.text if getattr(shape, "has_text_frame", False) else "",
-                "placeholder": {
-                    "idx": shape.placeholder_format.idx,
-                    "type": str(shape.placeholder_format.type),
-                } if shape.is_placeholder else None,
                 "font_sizes_pt": sorted({round(run.font.size.pt, 2) for p in shape.text_frame.paragraphs for run in p.runs if run.font.size} if getattr(shape, "has_text_frame", False) else []),
             }
             if shape.left < 0 or shape.top < 0 or shape.left + shape.width > prs.slide_width or shape.top + shape.height > prs.slide_height:
@@ -471,34 +485,6 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
                     warnings.append(f"Slide {i}: possible text overflow in '{shape.name}' (heuristic; inspect rendered slide)")
             shapes.append(item)
         slides.append({"slide": i, "layout": slide.slide_layout.name, "master": slide.slide_layout.slide_master.name, "title": slide.shapes.title.text if slide.shapes.title is not None else "", "notes": notes, "shapes": shapes})
-    layout_details = []
-    layout_index = 0
-    for master_index, master in enumerate(prs.slide_masters):
-        for layout in master.slide_layouts:
-            placeholders = []
-            for shape in layout.placeholders:
-                placeholders.append({
-                    "idx": shape.placeholder_format.idx,
-                    "type": str(shape.placeholder_format.type),
-                    "name": shape.name,
-                    "left": shape.left,
-                    "top": shape.top,
-                    "width": shape.width,
-                    "height": shape.height,
-                    "normalized_box": {
-                        "x": shape.left / prs.slide_width,
-                        "y": shape.top / prs.slide_height,
-                        "w": shape.width / prs.slide_width,
-                        "h": shape.height / prs.slide_height,
-                    },
-                })
-            layout_details.append({
-                "index": layout_index,
-                "master_index": master_index,
-                "name": layout.name,
-                "placeholders": placeholders,
-            })
-            layout_index += 1
     return {
         "schema_version": "academic-deck-inspection/v1",
         "file": str(deck_path),
@@ -508,7 +494,6 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
         "slide_count": len(prs.slides),
         "master_count": len(prs.slide_masters),
         "layouts": [layout.name for master in prs.slide_masters for layout in master.slide_layouts],
-        "layout_details": layout_details,
         "slides": slides,
         "warnings": sorted(set(warnings)),
         "technical_scope": "Bounds/font inventory only; text overflow, clipping, scientific fidelity and visual quality require rendered review.",

@@ -51,15 +51,17 @@ Minimal synthetic schema example:
       ],
       "images": [
         {"path": "actual-figure.png", "box": {"x": 0.52, "y": 0.25, "w": 0.38, "h": 0.55},
-         "alt_text": "Paper Fig. 3A",
-         "evidence": {"file": "paper.pdf", "locator": "p. 5, Fig. 3A", "supports": "Original figure, not a reconstructed result"}}
+         "alt_text": "Paper Fig. 3A", "caption": "Fig. 3A. Source-faithful condition, measurement and sample size.",
+         "evidence": {"file": "paper.pdf", "locator": "p. 5, Fig. 3A", "supports": "Original figure and its source-checked caption"}}
       ]
     }
   ]
 }
 ```
 
-Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. Its `layout_details[]` reports each layout index, master index and every placeholder's real `idx`, type, EMU geometry and normalized box. For a layout with multiple body/object placeholders, set the slide's optional `body_placeholder_idx` to the real slot that should receive `claim` and `bullets`; omitted values preserve the original first-body behavior. A missing or non-body `idx` fails with a nonzero exit instead of silently using another slot. Saved-slide inspection also reports each shape's placeholder `idx` and type for audit. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
+Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
+
+For source figures with a figure number or caption, provide `images[].caption` as concise editable text faithful to the actual source. Keep the original figure number and only the conditions, units, uncertainty or sample size stated there. The builder reserves a 10 pt caption band inside the existing image `box`, preserves the image aspect ratio and keeps picture/caption regions disjoint. Captions are limited to 180 characters and three estimated lines, with CJK width accounted for. Overlong captions or boxes too small for a readable caption fail with exit code 2 rather than shrinking text further. Omitting `caption` preserves the original image-only behavior; omission is appropriate only when no source-faithful caption is available or needed.
 
 ## Source-preserving edit mode
 
