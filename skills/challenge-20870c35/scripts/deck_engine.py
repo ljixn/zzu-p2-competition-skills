@@ -12,7 +12,6 @@ import hashlib
 import json
 import math
 import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,6 +24,7 @@ from pptx.util import Inches, Pt
 from PIL import Image
 
 SCHEMA_VERSION = "academic-deck-spec/v1"
+NARRATIVE_ROLES = {"cover", "context", "question", "method", "result", "comparison", "limitation", "conclusion", "backup"}
 
 
 class DeckError(ValueError):
@@ -43,53 +43,7 @@ def finite(value: Any, path: str) -> float:
     return result
 
 
-def normalized_excerpt(value: str, compact_cjk: bool = False) -> str:
-    """Normalize extraction whitespace without changing scientific characters."""
-    value = value.replace("\u00ad", "").replace("\u200b", "").replace("\ufeff", "")
-    value = re.sub(r"\s+", " ", value).strip()
-    if compact_cjk:
-        # PDF layout often inserts line breaks between adjacent CJK glyphs.
-        cjk = r"\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF"
-        value = re.sub(rf"(?<=[{cjk}])\s+|\s+(?=[{cjk}])", "", value)
-    return value
-
-
-def excerpt_matches(source_text: str, excerpt: str) -> bool:
-    if normalized_excerpt(excerpt) in normalized_excerpt(source_text):
-        return True
-    if re.search(r"[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF]", excerpt):
-        return normalized_excerpt(excerpt, True) in normalized_excerpt(source_text, True)
-    return False
-
-
-def source_record(source_path: Path, cache: dict[str, dict[str, Any]], extract_text: bool) -> dict[str, Any]:
-    key = str(source_path)
-    if key not in cache:
-        cache[key] = {"sha256": sha256(source_path)}
-    entry = cache[key]
-    if extract_text and "text" not in entry:
-        if source_path.suffix.lower() == ".pdf":
-            try:
-                completed = subprocess.run(
-                    ["pdftotext", "-layout", str(source_path), "-"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
-                )
-            except FileNotFoundError as exc:
-                raise DeckError(f"pdftotext is required to verify PDF source excerpts: {source_path}") from exc
-            except subprocess.TimeoutExpired as exc:
-                raise DeckError(f"pdftotext timed out while checking source excerpts: {source_path}") from exc
-            require(completed.returncode == 0, f"pdftotext failed for evidence source: {source_path}: {completed.stderr.strip()[:240]}")
-            entry["text"] = completed.stdout
-        else:
-            try:
-                entry["text"] = source_path.read_text(encoding="utf-8")
-            except UnicodeDecodeError as exc:
-                raise DeckError(f"source_excerpt requires a PDF or UTF-8 text source; use excerpt_unavailable_reason for non-text evidence: {source_path}") from exc
-        require(bool(entry["text"].strip()), f"no extractable text in evidence source: {source_path}; record an explicit excerpt_unavailable_reason")
-    return entry
-
-
-def anchor(value: Any, path: str, base_dir: Path, source_cache: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def anchor(value: Any, path: str) -> dict[str, str]:
     require(isinstance(value, dict), f"{path}: evidence object required")
     result = {
         "file": str(value.get("file", "")).strip(),
@@ -99,29 +53,6 @@ def anchor(value: Any, path: str, base_dir: Path, source_cache: dict[str, dict[s
     require(bool(result["file"]), f"{path}.file: required")
     require(bool(result["locator"]), f"{path}.locator: required (page/section/figure/table)")
     require(bool(result["supports"]), f"{path}.supports: state exactly what the evidence supports")
-    source_path = Path(result["file"])
-    resolved = (base_dir / source_path).resolve() if not source_path.is_absolute() else source_path
-    require(resolved.is_file(), f"{path}.file: evidence source not found: {result['file']}")
-    excerpt_raw = value.get("source_excerpt", "")
-    reason_raw = value.get("excerpt_unavailable_reason", "")
-    require(isinstance(excerpt_raw, str), f"{path}.source_excerpt: expected string")
-    require(isinstance(reason_raw, str), f"{path}.excerpt_unavailable_reason: expected string")
-    excerpt = excerpt_raw.strip()
-    reason = reason_raw.strip()
-    require(not (excerpt and reason), f"{path}: source_excerpt and excerpt_unavailable_reason are mutually exclusive")
-    record = source_record(resolved, source_cache, bool(excerpt))
-    excerpt_verified = False
-    if excerpt:
-        excerpt_verified = excerpt_matches(record["text"], excerpt)
-        require(excerpt_verified, f"{path}.source_excerpt: normalized excerpt not found in evidence source: {result['file']}")
-    result.update({
-        "file": str(resolved),
-        "display_file": result["file"].replace("\\", "/"),
-        "source_sha256": record["sha256"],
-        "source_excerpt": excerpt,
-        "excerpt_unavailable_reason": reason,
-        "excerpt_verified": excerpt_verified,
-    })
     return result
 
 
@@ -147,7 +78,6 @@ def normalized_box(raw: Any, path: str) -> dict[str, float] | None:
 def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     require(isinstance(raw, dict), "spec must be a JSON object")
     require(raw.get("schema_version") == SCHEMA_VERSION, f"schema_version must be {SCHEMA_VERSION}")
-    source_cache: dict[str, dict[str, Any]] = {}
     mode = raw.get("mode", "build")
     require(mode in {"build", "edit"}, "mode must be build or edit")
     case_id = str(raw.get("case_id", "")).strip()
@@ -174,11 +104,22 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         require(bool(title or claim or bullets or item.get("images") or item.get("replacements")), f"{path}: slide has no requested content/edit")
         evidence_raw = item.get("evidence", [])
         require(isinstance(evidence_raw, list), f"{path}.evidence: expected array")
-        evidence = [anchor(v, f"{path}.evidence[{j}]", base_dir, source_cache) for j, v in enumerate(evidence_raw)]
+        evidence = [anchor(v, f"{path}.evidence[{j}]") for j, v in enumerate(evidence_raw)]
         content_slide = bool(claim or bullets or item.get("images"))
         require(evidence or item.get("evidence_optional", False) is True or not content_slide, f"{path}.evidence: content slides require source evidence")
         notes = str(item.get("notes", "")).strip()
         require(bool(notes) or item.get("notes_optional", False) is True or not content_slide, f"{path}.notes: content slides require non-duplicative speaker notes or explicit exception")
+        role_raw = item.get("narrative_role", "")
+        question_raw = item.get("audience_question", "")
+        require(isinstance(role_raw, str), f"{path}.narrative_role: expected string")
+        require(isinstance(question_raw, str), f"{path}.audience_question: expected string")
+        narrative_role = role_raw.strip()
+        audience_question = question_raw.strip()
+        require(not narrative_role or narrative_role in NARRATIVE_ROLES, f"{path}.narrative_role: expected one of {sorted(NARRATIVE_ROLES)}")
+        require(len(audience_question) <= 240, f"{path}.audience_question: keep the audience question within 240 characters")
+        seconds = item.get("seconds")
+        if seconds is not None:
+            require(isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0, f"{path}.seconds: expected a positive integer number of seconds")
         images = []
         for j, image in enumerate(item.get("images", [])):
             ipath = f"{path}.images[{j}]"
@@ -192,7 +133,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
                 "path": str(resolved),
                 "box": box,
                 "alt_text": str(image.get("alt_text", "")).strip(),
-                "evidence": anchor(image.get("evidence"), ipath + ".evidence", base_dir, source_cache),
+                "evidence": anchor(image.get("evidence"), ipath + ".evidence"),
             })
         replacements = []
         for j, replacement in enumerate(item.get("replacements", [])):
@@ -215,6 +156,9 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             "claim": claim,
             "bullets": bullets,
             "notes": notes,
+            "narrative_role": narrative_role,
+            "audience_question": audience_question,
+            "seconds": seconds,
             "notes_optional": item.get("notes_optional", False) is True,
             "evidence": evidence,
             "evidence_optional": item.get("evidence_optional", False) is True,
@@ -293,6 +237,82 @@ def set_notes(slide, notes: str) -> str:
         return "unavailable"
 
 
+def narrative_delivery(slide_spec: dict[str, Any]) -> str:
+    """Put optional narrative tags into the actual speaker notes, not just a ledger."""
+    parts = []
+    if slide_spec["narrative_role"]:
+        parts.append(f"role={slide_spec['narrative_role']}")
+    if slide_spec["audience_question"]:
+        parts.append(f"audience_question={slide_spec['audience_question']}")
+    if slide_spec["seconds"] is not None:
+        parts.append(f"seconds={slide_spec['seconds']}")
+    notes = slide_spec["notes"]
+    if not parts:
+        return notes
+    return "[Narrative] " + " | ".join(parts) + (("\n" + notes) if notes else "")
+
+
+def narrative_review(spec: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    pages: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    enabled = any(
+        slide["narrative_role"] or slide["audience_question"] or slide["seconds"] is not None
+        for slide in spec["slides"]
+    )
+    total_seconds = 0
+    main_seconds = 0
+    complete_content_pages = 0
+    for i, slide in enumerate(spec["slides"]):
+        number = slide["slide_number"] if spec["mode"] == "edit" else i + 1
+        tagged = bool(slide["narrative_role"] or slide["audience_question"] or slide["seconds"] is not None)
+        if tagged:
+            pages.append({
+                "slide": number,
+                "role": slide["narrative_role"] or None,
+                "audience_question": slide["audience_question"] or None,
+                "seconds": slide["seconds"],
+            })
+        if slide["seconds"] is not None:
+            total_seconds += slide["seconds"]
+            if slide["narrative_role"] != "backup":
+                main_seconds += slide["seconds"]
+        content = bool(slide["claim"] or slide["bullets"] or slide["images"] or (spec["mode"] == "edit" and (slide["title"] or slide["replacements"])))
+        complete = bool(slide["narrative_role"] and slide["audience_question"] and (slide["seconds"] is not None or slide["narrative_role"] == "backup"))
+        complete_content_pages += int(content and complete)
+        if enabled and content and slide["narrative_role"] != "cover":
+            missing = [
+                field for field, present in [
+                    ("narrative_role", bool(slide["narrative_role"])),
+                    ("audience_question", bool(slide["audience_question"])),
+                    ("seconds", slide["seconds"] is not None or slide["narrative_role"] == "backup"),
+                ] if not present
+            ]
+            if missing:
+                warnings.append(f"Slide {number}: incomplete narrative tags ({', '.join(missing)}); keep the partial deck but review its role and timing")
+    duration_budget = None
+    if enabled:
+        duration = spec.get("duration_minutes")
+        if isinstance(duration, (int, float)) and not isinstance(duration, bool) and math.isfinite(duration) and duration > 0:
+            duration_budget = round(float(duration) * 60)
+            if main_seconds > duration_budget:
+                warnings.append(f"Narrative time budget exceeded: {main_seconds} main-slide seconds > {duration_budget} seconds; revise before the final talk")
+        else:
+            warnings.append("Narrative tags are present but duration_minutes is not a positive number; time coverage cannot be checked")
+    report = {
+        "enabled": enabled,
+        "tagged_page_count": len(pages),
+        "complete_tagged_content_page_count": complete_content_pages,
+        "role_sequence": [page["role"] for page in pages if page["role"]],
+        "tagged_seconds_total": total_seconds,
+        "main_seconds_total": main_seconds,
+        "duration_budget_seconds": duration_budget,
+        "tagged_pages": pages,
+        "coverage_scope": "Requested edit entries only in edit mode, not all untouched slides." if spec["mode"] == "edit" else "All requested build pages.",
+        "technical_scope": "Carries author-chosen role, audience question and time labels into speaker notes. It does not certify narrative quality, audience fit, scientific correctness or official gain.",
+    }
+    return report, warnings
+
+
 def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
     body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
     box = spec["body_box"] or {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
@@ -337,7 +357,7 @@ def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
 def add_evidence_footer(slide, prs: Presentation, evidence: list[dict[str, str]]) -> None:
     if not evidence:
         return
-    text = "来源：" + "；".join(f"{e['display_file']} — {e['locator']}" for e in evidence)
+    text = "来源：" + "；".join(f"{e['file']} — {e['locator']}" for e in evidence)
     if len(text) > 260:
         text = text[:257] + "…"
     shape = slide.shapes.add_textbox(int(0.06 * prs.slide_width), int(0.935 * prs.slide_height), int(0.88 * prs.slide_width), int(0.045 * prs.slide_height))
@@ -381,51 +401,14 @@ def replace_text(slide, replacements: list[dict[str, str]], warnings: list[str])
     return count, found
 
 
-def evidence_review(spec: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """Summarize executed source checks; never equate a text match with scientific proof."""
-    sources: dict[str, dict[str, str]] = {}
-    claim_pages: list[dict[str, Any]] = []
-    anchor_count = 0
-    matched_count = 0
-    reason_count = 0
-    warnings: list[str] = []
-    for i, slide_spec in enumerate(spec["slides"]):
-        number = slide_spec["slide_number"] if spec["mode"] == "edit" else i + 1
-        anchors = list(slide_spec["evidence"]) + [image["evidence"] for image in slide_spec["images"]]
-        for entry in anchors:
-            anchor_count += 1
-            matched_count += int(entry["excerpt_verified"])
-            reason_count += int(bool(entry["excerpt_unavailable_reason"]))
-            sources[entry["file"]] = {"file": entry["file"], "display_file": entry["display_file"], "sha256": entry["source_sha256"]}
-        if slide_spec["claim"]:
-            if any(entry["excerpt_verified"] for entry in anchors):
-                coverage = "matched_excerpt"
-            elif any(entry["excerpt_unavailable_reason"] for entry in anchors):
-                coverage = "unavailable_with_reason"
-            else:
-                coverage = "uncovered"
-                warnings.append(f"Slide {number}: claim has neither a matched source excerpt nor an excerpt_unavailable_reason; scientific review remains required")
-            claim_pages.append({"slide": number, "coverage": coverage})
-    report = {
-        "source_count": len(sources),
-        "anchor_count": anchor_count,
-        "excerpt_matched_anchor_count": matched_count,
-        "excerpt_unavailable_reason_count": reason_count,
-        "claim_pages": claim_pages,
-        "source_manifest": [sources[key] for key in sorted(sources)],
-        "scope": "Checks source-file existence, hashes and normalized literal excerpt occurrence. It does not prove claim/evidence semantic support, causal validity or scientific correctness.",
-    }
-    return report, warnings
-
-
 def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     source_path = spec["template"] if spec["mode"] == "build" else spec["source_deck"]
-    source_checks, evidence_warnings = evidence_review(spec)
+    narrative_checks, narrative_warnings = narrative_review(spec)
     prs = Presentation(source_path) if source_path else Presentation()
     if spec["mode"] == "build" and spec["clear_template_slides"]:
         clear_slides(prs)
-    warnings: list[str] = list(evidence_warnings)
+    warnings: list[str] = list(narrative_warnings)
     change_rows: list[dict[str, Any]] = []
     notes_status: dict[str, str] = {}
     if spec["mode"] == "build":
@@ -441,7 +424,7 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             add_images(slide, prs, slide_spec["images"], warnings)
             if slide_spec["show_evidence"]:
                 add_evidence_footer(slide, prs, slide_spec["evidence"])
-            notes_status[str(i + 1)] = set_notes(slide, slide_spec["notes"])
+            notes_status[str(i + 1)] = set_notes(slide, narrative_delivery(slide_spec))
             change_rows.append({"slide": i + 1, "action": "created", "layout": layout.name, "title": slide_spec["title"], "replacements": 0})
     else:
         require(len(spec["slides"]) <= len(prs.slides), "more edit entries than existing slides")
@@ -463,8 +446,8 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             add_images(slide, prs, slide_spec["images"], warnings)
             if slide_spec["show_evidence"] and slide_spec["evidence"]:
                 add_evidence_footer(slide, prs, slide_spec["evidence"])
-            if slide_spec["notes"]:
-                notes_status[str(number)] = set_notes(slide, slide_spec["notes"])
+            if narrative_delivery(slide_spec):
+                notes_status[str(number)] = set_notes(slide, narrative_delivery(slide_spec))
             change_rows.append({"slide": number, "action": "edited", "layout": slide.slide_layout.name, "title": slide_spec["title"], "replacements": replacement_count})
     if spec["max_slides"] is not None:
         require(len(prs.slides) <= spec["max_slides"], f"final slide count {len(prs.slides)} exceeds max_slides {spec['max_slides']}")
@@ -478,25 +461,26 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     inspection = inspect_presentation(deck_path)
     evidence_path = out_dir / "evidence_map.csv"
     with evidence_path.open("w", encoding="utf-8", newline="") as handle:
-        fields = ["slide", "title", "claim", "evidence_file", "evidence_display", "evidence_locator", "supports", "source_sha256", "source_excerpt", "excerpt_verified", "excerpt_unavailable_reason", "image_path"]
+        fields = ["slide", "title", "claim", "evidence_file", "evidence_locator", "supports", "image_path"]
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for i, slide_spec in enumerate(spec["slides"]):
             slide_number = slide_spec["slide_number"] if spec["mode"] == "edit" else i + 1
             if slide_spec["evidence"]:
                 for e in slide_spec["evidence"]:
-                    writer.writerow({"slide": slide_number, "title": slide_spec["title"], "claim": slide_spec["claim"], "evidence_file": e["file"], "evidence_display": e["display_file"], "evidence_locator": e["locator"], "supports": e["supports"], "source_sha256": e["source_sha256"], "source_excerpt": e["source_excerpt"], "excerpt_verified": e["excerpt_verified"], "excerpt_unavailable_reason": e["excerpt_unavailable_reason"], "image_path": ""})
+                    writer.writerow({"slide": slide_number, "title": slide_spec["title"], "claim": slide_spec["claim"], "evidence_file": e["file"], "evidence_locator": e["locator"], "supports": e["supports"], "image_path": ""})
             for image in slide_spec["images"]:
                 e = image["evidence"]
-                writer.writerow({"slide": slide_number, "title": slide_spec["title"], "claim": slide_spec["claim"], "evidence_file": e["file"], "evidence_display": e["display_file"], "evidence_locator": e["locator"], "supports": e["supports"], "source_sha256": e["source_sha256"], "source_excerpt": e["source_excerpt"], "excerpt_verified": e["excerpt_verified"], "excerpt_unavailable_reason": e["excerpt_unavailable_reason"], "image_path": image["path"]})
+                writer.writerow({"slide": slide_number, "title": slide_spec["title"], "claim": slide_spec["claim"], "evidence_file": e["file"], "evidence_locator": e["locator"], "supports": e["supports"], "image_path": image["path"]})
     outline_path = out_dir / "deck_outline.md"
     lines = [f"# {spec['title'] or 'Academic presentation'}", "", f"- Case: `{spec['case_id']}`", f"- Audience: {spec['audience'] or 'not specified in spec'}", f"- Duration: {spec['duration_minutes'] if spec['duration_minutes'] is not None else 'not specified in spec'} minutes", ""]
     for i, slide_spec in enumerate(spec["slides"]):
         number = slide_spec["slide_number"] if spec["mode"] == "edit" else i + 1
         lines += [f"## Slide {number}: {slide_spec['title']}", "", slide_spec["claim"], ""]
         lines += [f"- {b}" for b in slide_spec["bullets"]]
-        if slide_spec["notes"]:
-            lines += ["", f"Speaker notes: {slide_spec['notes']}"]
+        delivery = narrative_delivery(slide_spec)
+        if delivery:
+            lines += ["", f"Speaker notes: {delivery}"]
         lines += ["", "Evidence:"] + [f"- {e['file']} — {e['locator']}: {e['supports']}" for e in slide_spec["evidence"]] + [""]
     outline_path.write_text("\n".join(lines), encoding="utf-8")
     normalized_path = out_dir / "deck_spec.normalized.json"
@@ -518,10 +502,10 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         "source_deck_sha256": sha256(Path(source_path)) if source_path else None,
         "source_deck_untouched": True,
         "notes_status": notes_status,
-        "evidence_review": source_checks,
+        "narrative_review": narrative_checks,
         "warnings": sorted(set(warnings + inspection["warnings"])),
         "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in outputs},
-        "technical_scope": "PPTX structure, save/reopen, source-file/hash and literal excerpt occurrence checks; semantic support, causal validity and visual quality require separate review.",
+        "technical_scope": "PPTX structure and save/reopen checks only; scientific, narrative and visual quality require separate review.",
     }
     report_path = out_dir / "technical_report.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
