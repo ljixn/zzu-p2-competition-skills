@@ -1,0 +1,35 @@
+{
+  "schema_version": "scientific-figure-spec/v1",
+  "kind": "chart",
+  "case_id": "synthetic-source-table-example-not-a-formal-case",
+  "title": "Synthetic source-table chart — not scientific data",
+  "canvas": {"width_in": 8, "height_in": 4.5, "dpi": 300},
+  "chart": {
+    "type": "line",
+    "x_label": "Time (h)",
+    "y_label": "Response (RLU)",
+    "table": {
+      "path": "synthetic_measurements.csv",
+      "format": "csv",
+      "x_column": "time_h",
+      "x_kind": "numeric",
+      "source": {"file": "synthetic_material.md", "locator": "synthetic Table T1", "quote": "SYNTHETIC EXAMPLE"}
+    },
+    "series": [
+      {
+        "name": "Condition A",
+        "y_column": "response_rlu",
+        "yerr_column": "se_rlu",
+        "filters": [{"column": "condition", "equals": "A"}],
+        "source": {"file": "synthetic_material.md", "locator": "synthetic Condition A mapping", "quote": "SYNTHETIC EXAMPLE"}
+      },
+      {
+        "name": "Condition B",
+        "y_column": "response_rlu",
+        "yerr_column": "se_rlu",
+        "filters": [{"column": "condition", "equals": "B"}],
+        "source": {"file": "synthetic_material.md", "locator": "synthetic Condition B mapping", "quote": "SYNTHETIC EXAMPLE"}
+      }
+    ]
+  }
+}
