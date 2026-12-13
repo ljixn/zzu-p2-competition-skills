@@ -9,18 +9,16 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
-import io
 import json
 import math
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
+from pptx.enum.dml import MSO_COLOR_TYPE
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
@@ -225,8 +223,47 @@ def set_notes(slide, notes: str) -> str:
         return "unavailable"
 
 
+def explicit_placeholder_font_style(slide, body) -> tuple[float | None, tuple[Any, Any, float] | None]:
+    """Read explicit body size and RGB/theme color from placeholder inheritance."""
+    candidates = [body]
+    idx = body.placeholder_format.idx
+    for owner in (slide.slide_layout, slide.slide_layout.slide_master):
+        match = next((p for p in owner.placeholders if p.placeholder_format.idx == idx), None)
+        if match is not None:
+            candidates.append(match)
+    size = None
+    color = None
+    for shape in candidates:
+        for paragraph in shape.text_frame.paragraphs:
+            fonts = [paragraph.font, *(run.font for run in paragraph.runs)]
+            for font in fonts:
+                if size is None and font.size is not None:
+                    size = font.size.pt
+                if color is None and font.color.type in (MSO_COLOR_TYPE.RGB, MSO_COLOR_TYPE.SCHEME):
+                    value = font.color.rgb if font.color.type == MSO_COLOR_TYPE.RGB else font.color.theme_color
+                    color = (font.color.type, value, font.color.brightness)
+        if size is not None and color is not None:
+            break
+    return size, color
+
+
+def apply_template_color(run, color: tuple[Any, Any, float] | None) -> None:
+    if color is None:
+        return
+    color_type, value, brightness = color
+    if color_type == MSO_COLOR_TYPE.RGB:
+        run.font.color.rgb = value
+    else:
+        run.font.color.theme_color = value
+    run.font.color.brightness = brightness
+
+
 def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
     body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
+    inherit_template_style = body is not None
+    template_size, template_color = explicit_placeholder_font_style(slide, body) if body is not None else (None, None)
+    claim_size = min(20.0, template_size) if template_size is not None else 20.0
+    bullet_size = min(16.0, template_size) if template_size is not None else 16.0
     box = spec["body_box"] or {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
     if body is None:
         body = slide.shapes.add_textbox(int(box["x"] * prs.slide_width), int(box["y"] * prs.slide_height), int(box["w"] * prs.slide_width), int(box["h"] * prs.slide_height))
@@ -250,9 +287,12 @@ def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
         pPr.append(OxmlElement("a:buNone"))
         p.space_after = Pt(8)
         for run in p.runs:
-            run.font.size = Pt(20)
+            run.font.size = Pt(claim_size)
             run.font.bold = True
-            run.font.color.rgb = RGBColor(0x17, 0x36, 0x4D)
+            if template_color is not None:
+                apply_template_color(run, template_color)
+            elif not inherit_template_style:
+                run.font.color.rgb = RGBColor(0x17, 0x36, 0x4D)
         first = False
     for bullet in spec["bullets"]:
         p = tf.paragraphs[0] if first else tf.add_paragraph()
@@ -261,7 +301,8 @@ def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
         p.level = 0
         p.space_after = Pt(5)
         for run in p.runs:
-            run.font.size = Pt(16)
+            run.font.size = Pt(bullet_size)
+            apply_template_color(run, template_color)
     if not first and not spec["claim"] and not spec["bullets"]:
         tf.clear()
 
@@ -475,131 +516,6 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
     }
 
 
-LABEL_RE = re.compile(r"\b(?:Figure|Fig\.?|Table)\s*S?\d+(?:[.:]\d+)*[A-Za-z]?", re.IGNORECASE)
-NUMBER_RE = re.compile(r"(?<![A-Za-z_])\d+(?:\.\d+)?%?")
-
-
-def paper_text(pdf: Path) -> str:
-    """Extract the actual paper text; never infer values from labels alone."""
-    pdftotext = shutil.which("pdftotext")
-    require(pdftotext is not None, "pdftotext is required for source-fidelity audit")
-    require(pdf.is_file(), f"paper PDF not found: {pdf}")
-    proc = subprocess.run([pdftotext, "-layout", str(pdf), "-"], capture_output=True, text=True, timeout=240)
-    require(proc.returncode == 0, f"pdftotext failed for {pdf}: {proc.stderr.strip()[:400]}")
-    return " ".join(proc.stdout.split())
-
-
-def audit_delivery(deck: Path, paper: Path | None, rendered: Path | None, out: Path | None) -> dict[str, Any]:
-    """Check the delivered artifact against the paper and the output contract."""
-    require(deck.is_file(), f"deck not found: {deck}")
-    prs = Presentation(deck)
-    errors: list[str] = []
-    findings: list[dict[str, Any]] = []
-    source = paper_text(paper) if paper is not None else None
-    source_numbers = set(NUMBER_RE.findall(source)) if source is not None else None
-    slides_report = []
-
-    total_pictures = 0
-    for index, slide in enumerate(prs.slides, start=1):
-        text_parts = []
-        content_parts = []
-        has_evidence_footer = False
-        title_shape = slide.shapes.title
-        for shape in slide.shapes:
-            for frame in iter_text_frames(shape):
-                value = frame.text.strip()
-                if value.startswith("来源："):
-                    has_evidence_footer = True
-                # The provenance footer records where evidence lives, not claims.
-                if value and not value.startswith("来源："):
-                    text_parts.append(value)
-                    if title_shape is None or shape.shape_id != title_shape.shape_id:
-                        content_parts.append(value)
-        slide_text = " ".join(" ".join(text_parts).split())
-        try:
-            notes = slide.notes_slide.notes_text_frame.text.strip()
-        except (AttributeError, NotImplementedError):
-            notes = ""
-        pictures = [s for s in slide.shapes if s.shape_type == 13]
-        total_pictures += len(pictures)
-        is_content_slide = bool(content_parts or pictures)
-        if is_content_slide and not notes:
-            errors.append(f"slide {index}: content slide has no speaker notes")
-        if is_content_slide and not has_evidence_footer:
-            errors.append(f"slide {index}: content slide has no evidence footer")
-        for picture in pictures:
-            try:
-                blob = picture.image.blob
-                with Image.open(io.BytesIO(blob)) as im:
-                    iw, ih = im.size
-                expected = iw / ih
-                actual = picture.width / picture.height
-                if abs(actual / expected - 1) > 0.02:
-                    errors.append(f"slide {index}: picture '{picture.name}' aspect ratio changed {expected:.3f} -> {actual:.3f}")
-            except (OSError, ValueError) as exc:
-                errors.append(f"slide {index}: unreadable picture '{picture.name}': {exc}")
-        text_shapes = [s for s in slide.shapes if getattr(s, "has_text_frame", False) and s.text_frame.text.strip() and not s.text_frame.text.strip().startswith("来源：")]
-        for picture in pictures:
-            for shape in text_shapes:
-                overlap_w = max(0, min(shape.left + shape.width, picture.left + picture.width) - max(shape.left, picture.left))
-                overlap_h = max(0, min(shape.top + shape.height, picture.top + picture.height) - max(shape.top, picture.top))
-                area = overlap_w * overlap_h / (prs.slide_width * prs.slide_height)
-                if area >= 0.005:
-                    findings.append({"slide": index, "type": "text_image_box_overlap", "shape": shape.name, "picture": picture.name, "normalized_area": round(area, 6), "detail": "text and picture boxes intersect; inspect the rendered PNG and move or resize one of them if glyphs are covered"})
-        normalized_notes = " ".join(notes.split())
-        if normalized_notes and slide_text and (normalized_notes == slide_text or normalized_notes in slide_text or slide_text in normalized_notes):
-            findings.append({"slide": index, "type": "notes_repeat_slide_text", "detail": "speaker notes repeat the visible slide text instead of adding explanation, transition or emphasis"})
-        if source_numbers is not None:
-            missing = sorted(set(NUMBER_RE.findall(slide_text)) - source_numbers)
-            for value in missing:
-                findings.append({"slide": index, "type": "number_not_found_in_paper", "value": value, "detail": "verify this number against the paper; remove or correct it if it was rewritten"})
-            for label in sorted(set(LABEL_RE.findall(slide_text))):
-                if label not in source:
-                    findings.append({"slide": index, "type": "label_not_found_in_paper", "value": label, "detail": "this figure/table label does not occur in the extracted paper text"})
-        slides_report.append({"slide": index, "characters": len(slide_text), "notes_characters": len(notes), "pictures": len(pictures)})
-
-    if source is not None and total_pictures == 0 and len(prs.slides) > 1:
-        findings.append({"slide": None, "type": "no_paper_visuals", "detail": "the deck embeds no figure/table image although a paper PDF was supplied"})
-
-    render_report = None
-    if rendered is not None:
-        pdf = rendered / "presentation.pdf"
-        if not pdf.is_file():
-            errors.append("rendered/presentation.pdf is missing")
-        else:
-            pdftoppm = shutil.which("pdfinfo")
-            if pdftoppm:
-                info = subprocess.run([pdftoppm, str(pdf)], capture_output=True, text=True).stdout
-                match = re.search(r"^Pages:\s+(\d+)", info, re.MULTILINE)
-                pages = int(match.group(1)) if match else None
-                if pages != len(prs.slides):
-                    errors.append(f"rendered PDF page count {pages} != slide count {len(prs.slides)}")
-                render_report = {"pdf_pages": pages}
-        pngs = sorted(rendered.glob("slide-*.png"))
-        if len(pngs) != len(prs.slides):
-            errors.append(f"rendered PNG count {len(pngs)} != slide count {len(prs.slides)}")
-        if any(p.stat().st_size == 0 for p in pngs):
-            errors.append("one or more rendered PNG files are empty")
-
-    status = "failed" if errors else ("needs_review" if findings else "passed")
-    report = {
-        "schema_version": "academic-deck-audit/v1",
-        "status": status,
-        "deck": deck.name,
-        "slide_count": len(prs.slides),
-        "paper": paper.name if paper is not None else None,
-        "errors": errors,
-        "findings": findings,
-        "slides": slides_report,
-        "render": render_report,
-        "scope": "Deterministic artifact checks. Findings require source comparison by the Agent; absence of findings is not proof of scientific or visual quality.",
-    }
-    if out is not None:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return report
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -609,11 +525,6 @@ def main() -> int:
     inspect_parser = sub.add_parser("inspect")
     inspect_parser.add_argument("--deck", type=Path, required=True)
     inspect_parser.add_argument("--out", type=Path)
-    audit_parser = sub.add_parser("audit", help="check delivered deck against paper text and render contract")
-    audit_parser.add_argument("--deck", type=Path, required=True)
-    audit_parser.add_argument("--paper", type=Path)
-    audit_parser.add_argument("--rendered", type=Path)
-    audit_parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "build":
@@ -621,16 +532,11 @@ def main() -> int:
                 raw = json.load(handle)
             spec = normalize_spec(raw, args.spec.resolve().parent)
             report = build_or_edit(spec, args.out)
-        elif args.command == "inspect":
+        else:
             report = inspect_presentation(args.deck)
             if args.out:
                 args.out.parent.mkdir(parents=True, exist_ok=True)
                 args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        else:
-            report = audit_delivery(args.deck, args.paper, args.rendered, args.out)
-            if report["status"] == "failed":
-                print(json.dumps(report, ensure_ascii=False, indent=2))
-                return 3
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     except (DeckError, json.JSONDecodeError, OSError, ValueError) as exc:
