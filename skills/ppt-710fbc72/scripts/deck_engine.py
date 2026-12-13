@@ -20,7 +20,7 @@ from typing import Any
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.oxml.xmlchemy import OxmlElement
-from pptx.enum.text import PP_ALIGN
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 from PIL import Image
 
@@ -101,11 +101,11 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         bullets_raw = item.get("bullets", [])
         require(isinstance(bullets_raw, list), f"{path}.bullets: expected array")
         bullets = [str(v).strip() for v in bullets_raw if str(v).strip()]
-        require(bool(title or claim or bullets or item.get("images") or item.get("replacements")), f"{path}: slide has no requested content/edit")
+        require(bool(title or claim or bullets or item.get("images") or item.get("tables") or item.get("replacements")), f"{path}: slide has no requested content/edit")
         evidence_raw = item.get("evidence", [])
         require(isinstance(evidence_raw, list), f"{path}.evidence: expected array")
         evidence = [anchor(v, f"{path}.evidence[{j}]") for j, v in enumerate(evidence_raw)]
-        content_slide = bool(claim or bullets or item.get("images"))
+        content_slide = bool(claim or bullets or item.get("images") or item.get("tables"))
         require(evidence or item.get("evidence_optional", False) is True or not content_slide, f"{path}.evidence: content slides require source evidence")
         notes = str(item.get("notes", "")).strip()
         require(bool(notes) or item.get("notes_optional", False) is True or not content_slide, f"{path}.notes: content slides require non-duplicative speaker notes or explicit exception")
@@ -118,14 +118,53 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             require(resolved.is_file(), f"{ipath}.path: image not found")
             box = normalized_box(image.get("box"), ipath + ".box")
             require(box is not None, f"{ipath}.box: required normalized x/y/w/h")
-            caption = str(image.get("caption", "")).strip()
-            require(len(caption) <= 180, f"{ipath}.caption: maximum 180 characters; use a concise source-faithful caption")
             images.append({
                 "path": str(resolved),
                 "box": box,
                 "alt_text": str(image.get("alt_text", "")).strip(),
-                "caption": caption,
                 "evidence": anchor(image.get("evidence"), ipath + ".evidence"),
+            })
+        tables = []
+        for j, table in enumerate(item.get("tables", [])):
+            tpath = f"{path}.tables[{j}]"
+            require(isinstance(table, dict), f"{tpath}: expected object")
+            columns_raw = table.get("columns")
+            require(isinstance(columns_raw, list) and 1 <= len(columns_raw) <= 6, f"{tpath}.columns: 1-6 headers required")
+            columns = [str(value).strip() for value in columns_raw]
+            require(all(columns) and all(len(value) <= 80 for value in columns), f"{tpath}.columns: non-empty headers of at most 80 characters required")
+            rows_raw = table.get("rows")
+            require(isinstance(rows_raw, list) and 1 <= len(rows_raw) <= 12, f"{tpath}.rows: 1-12 rows required")
+            rows = []
+            for row_index, row in enumerate(rows_raw):
+                require(isinstance(row, list) and len(row) == len(columns), f"{tpath}.rows[{row_index}]: row must match the column count")
+                values = []
+                for value in row:
+                    require(isinstance(value, (str, int, float)) and not isinstance(value, bool), f"{tpath}.rows[{row_index}]: cells must be strings or finite numbers")
+                    if isinstance(value, float):
+                        require(math.isfinite(value), f"{tpath}.rows[{row_index}]: cells must be finite")
+                    text = str(value).strip()
+                    require(text and len(text) <= 160, f"{tpath}.rows[{row_index}]: non-empty cells of at most 160 characters required")
+                    values.append(text)
+                rows.append(values)
+            box = normalized_box(table.get("box"), tpath + ".box")
+            require(box is not None, f"{tpath}.box: required normalized x/y/w/h")
+            widths_raw = table.get("column_widths", [1] * len(columns))
+            require(isinstance(widths_raw, list) and len(widths_raw) == len(columns), f"{tpath}.column_widths: one positive weight per column required")
+            require(all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0 for value in widths_raw), f"{tpath}.column_widths: positive finite weights required")
+            total_width = sum(widths_raw)
+            column_widths = [value / total_width for value in widths_raw]
+            font_size = table.get("font_size", 10.5)
+            require(isinstance(font_size, (int, float)) and not isinstance(font_size, bool) and math.isfinite(font_size) and 9 <= font_size <= 14, f"{tpath}.font_size: value from 9 to 14 pt required")
+            caption = str(table.get("caption", "")).strip()
+            require(len(caption) <= 180, f"{tpath}.caption: maximum 180 characters required")
+            tables.append({
+                "box": box,
+                "caption": caption,
+                "columns": columns,
+                "column_widths": column_widths,
+                "rows": rows,
+                "font_size": float(font_size),
+                "evidence": anchor(table.get("evidence"), tpath + ".evidence"),
             })
         replacements = []
         for j, replacement in enumerate(item.get("replacements", [])):
@@ -152,6 +191,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             "evidence": evidence,
             "evidence_optional": item.get("evidence_optional", False) is True,
             "images": images,
+            "tables": tables,
             "replacements": replacements,
             "body_box": normalized_box(item.get("body_box"), f"{path}.body_box"),
             "show_evidence": item.get("show_evidence", True) is True,
@@ -287,39 +327,76 @@ def add_images(slide, prs: Presentation, images: list[dict[str, Any]], warnings:
         y = box["y"] * prs.slide_height
         w = box["w"] * prs.slide_width
         h = box["h"] * prs.slide_height
-        caption = image["caption"]
-        caption_height = 0.0
-        if caption:
-            font_size = 10.0
-            width_pt = w / 12700
-            chars_per_line = max(1, width_pt / (font_size * 0.55))
-            caption_lines = sum(max(1, math.ceil(sum(2 if unicodedata.east_asian_width(ch) in {"W", "F"} else 1 for ch in line) / chars_per_line)) for line in caption.splitlines())
-            require(caption_lines <= 3, f"caption needs more than 3 lines: {image['path']}; shorten it or widen the image box")
-            caption_height = max((caption_lines * font_size * 1.25 + 4) * 12700, 0.03 * prs.slide_height)
-            require(caption_height < 0.30 * h, f"caption leaves too little image height: {image['path']}; enlarge the image box or shorten the caption")
-        image_height = h - caption_height - (2 * 12700 if caption else 0)
         with Image.open(image["path"]) as im:
             iw, ih = im.size
         require(iw > 0 and ih > 0, f"invalid image dimensions: {image['path']}")
-        scale = min(w / iw, image_height / ih)
+        scale = min(w / iw, h / ih)
         actual_w, actual_h = iw * scale, ih * scale
-        actual_x, actual_y = x + (w - actual_w) / 2, y + (image_height - actual_h) / 2
+        actual_x, actual_y = x + (w - actual_w) / 2, y + (h - actual_h) / 2
         picture = slide.shapes.add_picture(image["path"], int(actual_x), int(actual_y), int(actual_w), int(actual_h))
         picture.name = image["alt_text"] or Path(image["path"]).stem
         if abs((actual_w / actual_h) / (iw / ih) - 1) > 0.001:
             warnings.append(f"Image aspect ratio changed unexpectedly: {image['path']}")
+
+
+def add_tables(slide, prs: Presentation, tables: list[dict[str, Any]]) -> None:
+    for table_spec in tables:
+        box = table_spec["box"]
+        x = box["x"] * prs.slide_width
+        y = box["y"] * prs.slide_height
+        w = box["w"] * prs.slide_width
+        h = box["h"] * prs.slide_height
+        caption = table_spec["caption"]
+        caption_height = 0.0
         if caption:
-            caption_shape = slide.shapes.add_textbox(int(x), int(y + h - caption_height), int(w), int(caption_height))
-            caption_shape.name = "Caption: " + (image["alt_text"] or Path(image["path"]).stem)
+            caption_font_size = 10.0
+            width_pt = w / 12700
+            chars_per_line = max(1, width_pt / (caption_font_size * 0.55))
+            caption_lines = sum(max(1, math.ceil(sum(2 if unicodedata.east_asian_width(ch) in {"W", "F"} else 1 for ch in line) / chars_per_line)) for line in caption.splitlines())
+            require(caption_lines <= 3, f"table caption needs more than 3 lines: {caption[:60]}")
+            caption_height = max((caption_lines * caption_font_size * 1.25 + 4) * 12700, 0.03 * prs.slide_height)
+        gap = 2 * 12700 if caption else 0
+        table_height = h - caption_height - gap
+        row_count = len(table_spec["rows"]) + 1
+        require(table_height >= row_count * table_spec["font_size"] * 2.0 * 12700, f"table box is too small for {row_count} readable rows; enlarge it or split the table")
+        frame = slide.shapes.add_table(row_count, len(table_spec["columns"]), int(x), int(y + caption_height + gap), int(w), int(table_height))
+        frame.name = "Table: " + (caption or "source-bound native table")
+        table = frame.table
+        table.first_row = True
+        table.horz_banding = True
+        for column, width in zip(table.columns, table_spec["column_widths"]):
+            column.width = int(w * width)
+        for row in table.rows:
+            row.height = int(table_height / row_count)
+        values = [table_spec["columns"]] + table_spec["rows"]
+        for row_index, row_values in enumerate(values):
+            for column_index, value in enumerate(row_values):
+                cell = table.cell(row_index, column_index)
+                cell.text = value
+                cell.margin_left = Pt(2)
+                cell.margin_right = Pt(2)
+                cell.margin_top = Pt(1)
+                cell.margin_bottom = Pt(1)
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                cell.text_frame.word_wrap = True
+                for paragraph in cell.text_frame.paragraphs:
+                    paragraph.space_after = Pt(0)
+                    paragraph.line_spacing = 1.0
+                    for run in paragraph.runs:
+                        run.font.size = Pt(table_spec["font_size"])
+                        run.font.bold = row_index == 0
+        if caption:
+            caption_shape = slide.shapes.add_textbox(int(x), int(y), int(w), int(caption_height))
+            caption_shape.name = "Table caption: " + caption[:60]
             caption_shape.text_frame.margin_left = 0
             caption_shape.text_frame.margin_right = 0
             caption_shape.text_frame.margin_top = 0
             caption_shape.text_frame.margin_bottom = 0
             set_shape_text(caption_shape, caption, 10)
-            for p in caption_shape.text_frame.paragraphs:
-                p.space_after = Pt(0)
-                p.line_spacing = 1.0
-                for run in p.runs:
+            for paragraph in caption_shape.text_frame.paragraphs:
+                paragraph.space_after = Pt(0)
+                paragraph.line_spacing = 1.0
+                for run in paragraph.runs:
                     run.font.color.rgb = RGBColor(0x35, 0x3F, 0x4A)
 
 
@@ -358,6 +435,7 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                 set_shape_text(title_box, slide_spec["title"], 26, True)
             add_body(slide, prs, slide_spec)
             add_images(slide, prs, slide_spec["images"], warnings)
+            add_tables(slide, prs, slide_spec["tables"])
             if slide_spec["show_evidence"]:
                 add_evidence_footer(slide, prs, slide_spec["evidence"])
             notes_status[str(i + 1)] = set_notes(slide, slide_spec["notes"])
@@ -380,6 +458,7 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             if slide_spec["claim"] or slide_spec["bullets"]:
                 add_body(slide, prs, slide_spec)
             add_images(slide, prs, slide_spec["images"], warnings)
+            add_tables(slide, prs, slide_spec["tables"])
             if slide_spec["show_evidence"] and slide_spec["evidence"]:
                 add_evidence_footer(slide, prs, slide_spec["evidence"])
             if slide_spec["notes"]:
@@ -408,12 +487,19 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             for image in slide_spec["images"]:
                 e = image["evidence"]
                 writer.writerow({"slide": slide_number, "title": slide_spec["title"], "claim": slide_spec["claim"], "evidence_file": e["file"], "evidence_locator": e["locator"], "supports": e["supports"], "image_path": image["path"]})
+            for table in slide_spec["tables"]:
+                e = table["evidence"]
+                writer.writerow({"slide": slide_number, "title": slide_spec["title"], "claim": table["caption"] or slide_spec["claim"], "evidence_file": e["file"], "evidence_locator": e["locator"], "supports": e["supports"], "image_path": ""})
     outline_path = out_dir / "deck_outline.md"
     lines = [f"# {spec['title'] or 'Academic presentation'}", "", f"- Case: `{spec['case_id']}`", f"- Audience: {spec['audience'] or 'not specified in spec'}", f"- Duration: {spec['duration_minutes'] if spec['duration_minutes'] is not None else 'not specified in spec'} minutes", ""]
     for i, slide_spec in enumerate(spec["slides"]):
         number = slide_spec["slide_number"] if spec["mode"] == "edit" else i + 1
         lines += [f"## Slide {number}: {slide_spec['title']}", "", slide_spec["claim"], ""]
         lines += [f"- {b}" for b in slide_spec["bullets"]]
+        for table in slide_spec["tables"]:
+            escape = lambda value: value.replace("|", "\\|")
+            lines += ["", table["caption"] or "Source-bound native table", "", "| " + " | ".join(escape(value) for value in table["columns"]) + " |", "| " + " | ".join("---" for _ in table["columns"]) + " |"]
+            lines += ["| " + " | ".join(escape(value) for value in row) + " |" for row in table["rows"]]
         if slide_spec["notes"]:
             lines += ["", f"Speaker notes: {slide_spec['notes']}"]
         lines += ["", "Evidence:"] + [f"- {e['file']} — {e['locator']}: {e['supports']}" for e in slide_spec["evidence"]] + [""]
@@ -468,6 +554,7 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
                 "width": shape.width,
                 "height": shape.height,
                 "text": shape.text if getattr(shape, "has_text_frame", False) else "",
+                "table": [[cell.text for cell in row.cells] for row in shape.table.rows] if getattr(shape, "has_table", False) else None,
                 "font_sizes_pt": sorted({round(run.font.size.pt, 2) for p in shape.text_frame.paragraphs for run in p.runs if run.font.size} if getattr(shape, "has_text_frame", False) else []),
             }
             if shape.left < 0 or shape.top < 0 or shape.left + shape.width > prs.slide_width or shape.top + shape.height > prs.slide_height:

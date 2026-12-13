@@ -51,8 +51,8 @@ Minimal synthetic schema example:
       ],
       "images": [
         {"path": "actual-figure.png", "box": {"x": 0.52, "y": 0.25, "w": 0.38, "h": 0.55},
-         "alt_text": "Paper Fig. 3A", "caption": "Fig. 3A. Source-faithful condition, measurement and sample size.",
-         "evidence": {"file": "paper.pdf", "locator": "p. 5, Fig. 3A", "supports": "Original figure and its source-checked caption"}}
+         "alt_text": "Paper Fig. 3A",
+         "evidence": {"file": "paper.pdf", "locator": "p. 5, Fig. 3A", "supports": "Original figure, not a reconstructed result"}}
       ]
     }
   ]
@@ -61,7 +61,23 @@ Minimal synthetic schema example:
 
 Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
 
-For source figures with a figure number or caption, provide `images[].caption` as concise editable text faithful to the actual source. Keep the original figure number and only the conditions, units, uncertainty or sample size stated there. The builder reserves a 10 pt caption band inside the existing image `box`, preserves the image aspect ratio and keeps picture/caption regions disjoint. Captions are limited to 180 characters and three estimated lines, with CJK width accounted for. Overlong captions or boxes too small for a readable caption fail with exit code 2 rather than shrinking text further. Omitting `caption` preserves the original image-only behavior; omission is appropriate only when no source-faithful caption is available or needed.
+## Native source-bound tables
+
+Use `tables[]` on a slide for a compact result matrix that should remain editable. Transcribe cells from the actual source; use strings for numerical values so trailing zeros, inequalities and significant figures are not changed by JSON numeric conversion.
+
+```json
+{
+  "box": {"x": 0.12, "y": 0.42, "w": 0.76, "h": 0.38},
+  "caption": "Table 1. Source-faithful table title and units.",
+  "columns": ["Method", "Accuracy (%)", "F1 (%)"],
+  "column_widths": [0.34, 0.33, 0.33],
+  "rows": [["Baseline", "91.20", "88.70"], ["Proposed", "93.40", "91.10"]],
+  "font_size": 11,
+  "evidence": {"file": "paper.pdf", "locator": "p. 6, Table 1", "supports": "The exact headers, values and units shown in this native table"}
+}
+```
+
+The builder creates an actual PowerPoint table with theme table styling, bold header, banded rows and 9–14 pt cell text. `column_widths` are positive relative weights normalized to the table width. The caption stays above the table inside the original `box`; caption and table regions do not overlap. Tables are limited to 1–6 columns and 1–12 data rows. Ragged rows, empty cells, non-finite values, captions over 180 characters or boxes too small for readable rows fail with exit code 2. Split a larger source table across allowed slides rather than shrinking below 9 pt or silently dropping rows. Table cells are included in saved-deck inspection, `deck_outline.md` and `evidence_map.csv`; scientific transcription still requires source review. Slides without `tables[]` retain the original behavior.
 
 ## Source-preserving edit mode
 
@@ -83,7 +99,7 @@ For source figures with a figure number or caption, provide `images[].caption` a
 }
 ```
 
-Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio.
+Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio, and new `tables[]` create native editable tables without clearing existing slide objects.
 
 ## Evidence, notes and output
 
