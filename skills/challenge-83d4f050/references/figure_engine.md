@@ -95,8 +95,9 @@ The builder writes:
 
 - `figure.svg`: editable text (`svg.fonttype=none`) and named element IDs;
 - `figure.pdf` and `figure.png` at the requested DPI;
+- `source_spec.json`: byte-exact copy of the input spec supplied to this build;
 - `figure_spec.normalized.json`: normalized, JSON-safe input used for rendering;
 - `element_map.csv`: element/series/point to source mapping; biological diagrams also include entity type, source label, species, identifier, state, aliases, compartment and placement;
-- `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings.
+- `technical_report.json`: actual output hashes, input-spec identity, cited source-material availability and hashes when accessible, pixel dimensions, font selection and missing-value warnings. Source files are resolved only as written, relative to the input spec, or relative to the current working directory; unavailable files are marked `available: false` and never assigned a fabricated hash.
 
 `status: exported` means only that structural validation and exports completed. The Agent must still open the PNG/PDF, inspect labels, arrows, overlaps, units, legend and data mapping, and state semantic/visual review separately in `result.json`. If source-preserving editing is requested, copy the original first, edit the copy, retain the original, and record exact changes.
