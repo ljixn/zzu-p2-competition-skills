@@ -14,10 +14,13 @@ No network access is used. If a required runtime dependency is missing, report i
 ## Build from an actual template
 
 ```bash
+python3 scripts/deck_engine.py validate --spec /app/work/deck_spec.json
 python3 scripts/deck_engine.py build --spec /app/work/deck_spec.json --out /app/output
 python3 scripts/render_deck.py --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 python3 scripts/deck_engine.py inspect --deck /app/output/presentation.pptx --out /app/output/deck_inspection.json
 ```
+
+`validate` parses the spec, checks every mechanical contract, and cross-checks each slide's `layout` against the layouts that actually exist in the template (in edit mode, each `slide_number` against the source deck length). It prints the full numbered layout catalog and a closest-name suggestion when a layout name does not match, so a typo can be fixed without a separate `inspect` round trip. Run it before `build`; it writes nothing.
 
 Minimal synthetic schema example:
 
