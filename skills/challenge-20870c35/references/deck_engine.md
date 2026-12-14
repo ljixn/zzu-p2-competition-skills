@@ -14,10 +14,13 @@ No network access is used. If a required runtime dependency is missing, report i
 ## Build from an actual template
 
 ```bash
+python3 scripts/deck_engine.py validate --spec /app/work/deck_spec.json
 python3 scripts/deck_engine.py build --spec /app/work/deck_spec.json --out /app/output
 python3 scripts/render_deck.py --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 python3 scripts/deck_engine.py inspect --deck /app/output/presentation.pptx --out /app/output/deck_inspection.json
 ```
+
+`validate` parses the spec, checks every mechanical contract, and cross-checks each slide's `layout` against the layouts that actually exist in the template (in edit mode, each `slide_number` against the source deck length). It prints the full numbered layout catalog and a closest-name suggestion when a layout name does not match, so a typo can be fixed without a separate `inspect` round trip. Run it before `build`; it writes nothing.
 
 Minimal synthetic schema example:
 
@@ -46,9 +49,6 @@ Minimal synthetic schema example:
       "claim": "A concise conclusion at the strength of the evidence",
       "bullets": ["Necessary condition or result, with exact value/unit"],
       "notes": "Explain transition and emphasis; do not repeat the slide verbatim.",
-      "narrative_role": "result",
-      "audience_question": "What is the main result and the strength of its support?",
-      "seconds": 75,
       "evidence": [
         {"file": "paper.pdf", "locator": "p. 5, Fig. 3A", "supports": "The claim and numerical value shown on this slide"}
       ],
@@ -86,20 +86,6 @@ Layout is a zero-based index across all masters or an exact unique layout name. 
 
 Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio.
 
-## Narrative roles and speaking notes
-
-Read `references/narrative_blueprints.md` and `examples/synthetic_narrative_spec.json` before choosing the order for a complete presentation. The three optional v1 page fields are:
-
-- `narrative_role`: `cover`, `context`, `question`, `method`, `result`, `comparison`, `limitation`, `conclusion` or `backup`;
-- `audience_question`: a page-specific listener question, limited to 240 characters;
-- `seconds`: a positive integer giving that main page's planned speaking time.
-
-When present, the builder prefixes `[Narrative] role=… | audience_question=… | seconds=…` to the actual speaker notes, including only supplied fields, and then appends the authored notes. These labels must not replace transition, emphasis or qualification text. Content slides still require non-duplicative notes unless an explicit exception is justified. With no narrative tags, original notes behavior is unchanged.
-
-`technical_report.json` contains `narrative_review`: tagged pages, role order, total tagged seconds, main-talk seconds and complete-tag coverage. Main pages require all three fields once tagging is enabled. A backup page may omit `seconds`, or record a response time that is excluded from the main-talk total. Incomplete coverage, an over-budget main talk, or a nonnumeric positive-time budget produces warnings rather than silently claiming a compliant presentation. Edit mode reports only requested edit entries; it does not certify the untouched deck's narrative coverage.
-
-The tags do not validate scientific content, audience fit or narrative quality. Select order from actual case instructions and available evidence; do not manufacture a comparison just to populate a role.
-
 ## Evidence, notes and output
 
 Every content slide requires evidence and speaker notes unless an explicit `evidence_optional`/`notes_optional` exception is justified. Evidence `supports` must identify the exact supported claim, value or image; a generic paper citation is not enough. Keep page text concise and put transitions, qualifications and anticipated follow-up detail in notes. For Q&A preparation, add source-backed backup slides within the case slide limit, or provide a separate allowed companion file if the contract permits.
@@ -109,6 +95,6 @@ The builder writes:
 - `presentation.pptx` (reopened after saving);
 - `deck_spec.normalized.json`, `deck_outline.md`;
 - `evidence_map.csv` and `change_log.csv`;
-- `technical_report.json` with actual hashes, layouts, notes status, narrative role/timing coverage and warnings.
+- `technical_report.json` with actual hashes, layouts, notes status and warnings.
 
 The renderer writes `rendered/presentation.pdf`, `rendered/slide-1.png` … and `render_report.json`. `saved` and `rendered` are technical states only. Open every slide PNG and inspect it for text overflow, clipping, distorted images, template violations, missing glyphs and inconsistent alignment. Compare each claim, number, unit, figure number and note with the actual source, then record that review separately in `result.json`.

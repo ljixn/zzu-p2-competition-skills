@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import difflib
 import hashlib
 import json
 import math
@@ -24,7 +25,6 @@ from pptx.util import Inches, Pt
 from PIL import Image
 
 SCHEMA_VERSION = "academic-deck-spec/v1"
-NARRATIVE_ROLES = {"cover", "context", "question", "method", "result", "comparison", "limitation", "conclusion", "backup"}
 
 
 class DeckError(ValueError):
@@ -109,17 +109,6 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         require(evidence or item.get("evidence_optional", False) is True or not content_slide, f"{path}.evidence: content slides require source evidence")
         notes = str(item.get("notes", "")).strip()
         require(bool(notes) or item.get("notes_optional", False) is True or not content_slide, f"{path}.notes: content slides require non-duplicative speaker notes or explicit exception")
-        role_raw = item.get("narrative_role", "")
-        question_raw = item.get("audience_question", "")
-        require(isinstance(role_raw, str), f"{path}.narrative_role: expected string")
-        require(isinstance(question_raw, str), f"{path}.audience_question: expected string")
-        narrative_role = role_raw.strip()
-        audience_question = question_raw.strip()
-        require(not narrative_role or narrative_role in NARRATIVE_ROLES, f"{path}.narrative_role: expected one of {sorted(NARRATIVE_ROLES)}")
-        require(len(audience_question) <= 240, f"{path}.audience_question: keep the audience question within 240 characters")
-        seconds = item.get("seconds")
-        if seconds is not None:
-            require(isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0, f"{path}.seconds: expected a positive integer number of seconds")
         images = []
         for j, image in enumerate(item.get("images", [])):
             ipath = f"{path}.images[{j}]"
@@ -156,9 +145,6 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             "claim": claim,
             "bullets": bullets,
             "notes": notes,
-            "narrative_role": narrative_role,
-            "audience_question": audience_question,
-            "seconds": seconds,
             "notes_optional": item.get("notes_optional", False) is True,
             "evidence": evidence,
             "evidence_optional": item.get("evidence_optional", False) is True,
@@ -189,11 +175,17 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
 
 def find_layout(prs: Presentation, selector: str | int):
     layouts = [layout for master in prs.slide_masters for layout in master.slide_layouts]
+    catalog = "; ".join(f"{i}: {layout.name!r}" for i, layout in enumerate(layouts))
     if isinstance(selector, int):
-        require(0 <= selector < len(layouts), f"layout index {selector} out of range")
+        require(0 <= selector < len(layouts),
+                f"layout index {selector} out of range; this deck has {len(layouts)} layouts (0..{len(layouts) - 1}): {catalog}")
         return layouts[selector]
     matches = [layout for layout in layouts if layout.name == selector]
-    require(len(matches) == 1, f"layout name {selector!r} matched {len(matches)} layouts")
+    if len(matches) != 1:
+        suggestion = difflib.get_close_matches(selector, [layout.name for layout in layouts], n=1, cutoff=0.6)
+        hint = f" Closest layout name: {suggestion[0]!r}." if suggestion else ""
+        require(False,
+                f"layout name {selector!r} matched {len(matches)} layouts; available layouts: {catalog}.{hint}")
     return matches[0]
 
 
@@ -235,82 +227,6 @@ def set_notes(slide, notes: str) -> str:
         return "written"
     except (AttributeError, NotImplementedError):
         return "unavailable"
-
-
-def narrative_delivery(slide_spec: dict[str, Any]) -> str:
-    """Put optional narrative tags into the actual speaker notes, not just a ledger."""
-    parts = []
-    if slide_spec["narrative_role"]:
-        parts.append(f"role={slide_spec['narrative_role']}")
-    if slide_spec["audience_question"]:
-        parts.append(f"audience_question={slide_spec['audience_question']}")
-    if slide_spec["seconds"] is not None:
-        parts.append(f"seconds={slide_spec['seconds']}")
-    notes = slide_spec["notes"]
-    if not parts:
-        return notes
-    return "[Narrative] " + " | ".join(parts) + (("\n" + notes) if notes else "")
-
-
-def narrative_review(spec: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    pages: list[dict[str, Any]] = []
-    warnings: list[str] = []
-    enabled = any(
-        slide["narrative_role"] or slide["audience_question"] or slide["seconds"] is not None
-        for slide in spec["slides"]
-    )
-    total_seconds = 0
-    main_seconds = 0
-    complete_content_pages = 0
-    for i, slide in enumerate(spec["slides"]):
-        number = slide["slide_number"] if spec["mode"] == "edit" else i + 1
-        tagged = bool(slide["narrative_role"] or slide["audience_question"] or slide["seconds"] is not None)
-        if tagged:
-            pages.append({
-                "slide": number,
-                "role": slide["narrative_role"] or None,
-                "audience_question": slide["audience_question"] or None,
-                "seconds": slide["seconds"],
-            })
-        if slide["seconds"] is not None:
-            total_seconds += slide["seconds"]
-            if slide["narrative_role"] != "backup":
-                main_seconds += slide["seconds"]
-        content = bool(slide["claim"] or slide["bullets"] or slide["images"] or (spec["mode"] == "edit" and (slide["title"] or slide["replacements"])))
-        complete = bool(slide["narrative_role"] and slide["audience_question"] and (slide["seconds"] is not None or slide["narrative_role"] == "backup"))
-        complete_content_pages += int(content and complete)
-        if enabled and content and slide["narrative_role"] != "cover":
-            missing = [
-                field for field, present in [
-                    ("narrative_role", bool(slide["narrative_role"])),
-                    ("audience_question", bool(slide["audience_question"])),
-                    ("seconds", slide["seconds"] is not None or slide["narrative_role"] == "backup"),
-                ] if not present
-            ]
-            if missing:
-                warnings.append(f"Slide {number}: incomplete narrative tags ({', '.join(missing)}); keep the partial deck but review its role and timing")
-    duration_budget = None
-    if enabled:
-        duration = spec.get("duration_minutes")
-        if isinstance(duration, (int, float)) and not isinstance(duration, bool) and math.isfinite(duration) and duration > 0:
-            duration_budget = round(float(duration) * 60)
-            if main_seconds > duration_budget:
-                warnings.append(f"Narrative time budget exceeded: {main_seconds} main-slide seconds > {duration_budget} seconds; revise before the final talk")
-        else:
-            warnings.append("Narrative tags are present but duration_minutes is not a positive number; time coverage cannot be checked")
-    report = {
-        "enabled": enabled,
-        "tagged_page_count": len(pages),
-        "complete_tagged_content_page_count": complete_content_pages,
-        "role_sequence": [page["role"] for page in pages if page["role"]],
-        "tagged_seconds_total": total_seconds,
-        "main_seconds_total": main_seconds,
-        "duration_budget_seconds": duration_budget,
-        "tagged_pages": pages,
-        "coverage_scope": "Requested edit entries only in edit mode, not all untouched slides." if spec["mode"] == "edit" else "All requested build pages.",
-        "technical_scope": "Carries author-chosen role, audience question and time labels into speaker notes. It does not certify narrative quality, audience fit, scientific correctness or official gain.",
-    }
-    return report, warnings
 
 
 def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
@@ -404,11 +320,10 @@ def replace_text(slide, replacements: list[dict[str, str]], warnings: list[str])
 def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     source_path = spec["template"] if spec["mode"] == "build" else spec["source_deck"]
-    narrative_checks, narrative_warnings = narrative_review(spec)
     prs = Presentation(source_path) if source_path else Presentation()
     if spec["mode"] == "build" and spec["clear_template_slides"]:
         clear_slides(prs)
-    warnings: list[str] = list(narrative_warnings)
+    warnings: list[str] = []
     change_rows: list[dict[str, Any]] = []
     notes_status: dict[str, str] = {}
     if spec["mode"] == "build":
@@ -424,7 +339,7 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             add_images(slide, prs, slide_spec["images"], warnings)
             if slide_spec["show_evidence"]:
                 add_evidence_footer(slide, prs, slide_spec["evidence"])
-            notes_status[str(i + 1)] = set_notes(slide, narrative_delivery(slide_spec))
+            notes_status[str(i + 1)] = set_notes(slide, slide_spec["notes"])
             change_rows.append({"slide": i + 1, "action": "created", "layout": layout.name, "title": slide_spec["title"], "replacements": 0})
     else:
         require(len(spec["slides"]) <= len(prs.slides), "more edit entries than existing slides")
@@ -446,8 +361,8 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             add_images(slide, prs, slide_spec["images"], warnings)
             if slide_spec["show_evidence"] and slide_spec["evidence"]:
                 add_evidence_footer(slide, prs, slide_spec["evidence"])
-            if narrative_delivery(slide_spec):
-                notes_status[str(number)] = set_notes(slide, narrative_delivery(slide_spec))
+            if slide_spec["notes"]:
+                notes_status[str(number)] = set_notes(slide, slide_spec["notes"])
             change_rows.append({"slide": number, "action": "edited", "layout": slide.slide_layout.name, "title": slide_spec["title"], "replacements": replacement_count})
     if spec["max_slides"] is not None:
         require(len(prs.slides) <= spec["max_slides"], f"final slide count {len(prs.slides)} exceeds max_slides {spec['max_slides']}")
@@ -478,9 +393,8 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         number = slide_spec["slide_number"] if spec["mode"] == "edit" else i + 1
         lines += [f"## Slide {number}: {slide_spec['title']}", "", slide_spec["claim"], ""]
         lines += [f"- {b}" for b in slide_spec["bullets"]]
-        delivery = narrative_delivery(slide_spec)
-        if delivery:
-            lines += ["", f"Speaker notes: {delivery}"]
+        if slide_spec["notes"]:
+            lines += ["", f"Speaker notes: {slide_spec['notes']}"]
         lines += ["", "Evidence:"] + [f"- {e['file']} — {e['locator']}: {e['supports']}" for e in slide_spec["evidence"]] + [""]
     outline_path.write_text("\n".join(lines), encoding="utf-8")
     normalized_path = out_dir / "deck_spec.normalized.json"
@@ -502,7 +416,6 @@ def build_or_edit(spec: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         "source_deck_sha256": sha256(Path(source_path)) if source_path else None,
         "source_deck_untouched": True,
         "notes_status": notes_status,
-        "narrative_review": narrative_checks,
         "warnings": sorted(set(warnings + inspection["warnings"])),
         "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in outputs},
         "technical_scope": "PPTX structure and save/reopen checks only; scientific, narrative and visual quality require separate review.",
@@ -566,9 +479,54 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
     }
 
 
+def validate_spec(spec_path: Path) -> dict[str, Any]:
+    with spec_path.open(encoding="utf-8") as handle:
+        raw = json.load(handle)
+    spec = normalize_spec(raw, spec_path.resolve().parent)
+    deck_file = spec["template"] if spec["mode"] == "build" else spec["source_deck"]
+    available_layouts: list[str] | None = None
+    deck_slide_count: int | None = None
+    if deck_file:
+        prs = Presentation(deck_file)
+        available_layouts = [layout.name for master in prs.slide_masters for layout in master.slide_layouts]
+        deck_slide_count = len(prs.slides)
+        if spec["mode"] == "build":
+            for i, slide_spec in enumerate(spec["slides"]):
+                selector = slide_spec["layout"]
+                path = f"slides[{i}].layout"
+                if isinstance(selector, int):
+                    require(0 <= selector < len(available_layouts),
+                            f"{path}: index {selector} out of range; this deck has {len(available_layouts)} layouts (0..{len(available_layouts) - 1}): " +
+                            "; ".join(f"{idx}: {name!r}" for idx, name in enumerate(available_layouts)))
+                else:
+                    if selector not in available_layouts:
+                        suggestion = difflib.get_close_matches(selector, available_layouts, n=1, cutoff=0.6)
+                        hint = f" Closest layout name: {suggestion[0]!r}." if suggestion else ""
+                        require(False,
+                                f"{path}: name {selector!r} not found; available layouts: " +
+                                "; ".join(f"{idx}: {name!r}" for idx, name in enumerate(available_layouts)) + "." + hint)
+        else:
+            for i, slide_spec in enumerate(spec["slides"]):
+                number = slide_spec["slide_number"]
+                require(1 <= number <= deck_slide_count,
+                        f"slides[{i}].slide_number: {number} exceeds source deck length {deck_slide_count}")
+    return {
+        "schema_version": "academic-deck-validation/v1",
+        "status": "valid",
+        "case_id": spec["case_id"],
+        "mode": spec["mode"],
+        "slide_count": len(spec["slides"]),
+        "available_layouts": available_layouts,
+        "deck_slide_count": deck_slide_count,
+        "technical_scope": "Mechanical spec and layout cross-check only; scientific, narrative and visual quality require separate review.",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    validate_parser = sub.add_parser("validate")
+    validate_parser.add_argument("--spec", type=Path, required=True)
     build_parser = sub.add_parser("build")
     build_parser.add_argument("--spec", type=Path, required=True)
     build_parser.add_argument("--out", type=Path, required=True)
@@ -577,7 +535,9 @@ def main() -> int:
     inspect_parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     try:
-        if args.command == "build":
+        if args.command == "validate":
+            report = validate_spec(args.spec)
+        elif args.command == "build":
             with args.spec.open(encoding="utf-8") as handle:
                 raw = json.load(handle)
             spec = normalize_spec(raw, args.spec.resolve().parent)
@@ -590,7 +550,10 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     except (DeckError, json.JSONDecodeError, OSError, ValueError) as exc:
-        print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        detail = str(exc)
+        if isinstance(exc, json.JSONDecodeError):
+            detail = f"invalid JSON at line {exc.lineno} column {exc.colno}: {exc.msg}"
+        print(json.dumps({"status": "failed", "error": detail}, ensure_ascii=False), file=sys.stderr)
         return 2
 
 
