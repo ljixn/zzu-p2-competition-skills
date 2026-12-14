@@ -12,6 +12,14 @@ python3 scripts/figure_engine.py render-svg --svg /app/work/edited.svg --out /ap
 
 Dependencies: Python 3, Matplotlib, NumPy and Pillow. `render-svg` additionally uses CairoSVG. No network access is used. If CairoSVG is unavailable, use the native builder or an actually available SVG renderer and record the limitation.
 
+## Validation behavior
+
+- `validate` and `build` collect every structural problem in one pass and report them joined by ` | `, so a single run lists all fixes needed instead of one error per round-trip.
+- Error messages are actionable: unsupported `kind`/`shape` values list the accepted set; unknown edge endpoints list the declared node ids; duplicate node/edge ids and duplicate connections (same `from`/`to`/`kind`/`label`) are named with their ids.
+- A non-decorative edge whose `from` equals its `to` is rejected as a self-loop; split the unit, retarget the edge, or mark it `decorative: true` when it is layout only.
+- Numeric node/edge fields (`x`, `y`, `w`, `h`, `font_size`, `linewidth`, `rad`, `label_dx`, `label_dy`) and `wrap` accept numeric strings such as `"0.3"` and normalize them to numbers.
+- Legend consistency is advisory: an orphan legend entry, an edge kind without a legend entry, or non-decorative edges with no legend keep `status: valid` but add `warnings` to the validate report and to `technical_report.json`. Fix or justify each warning before treating the figure as final.
+
 ## Shared fields
 
 ```json
