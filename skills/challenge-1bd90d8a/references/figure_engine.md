@@ -84,6 +84,8 @@ Bar example:
 
 For `line` and `scatter`, each series may carry numeric or categorical `x`; otherwise positions are indices. For `heatmap`, provide `matrix`, matching `x` columns and `y` rows, `cmap`, `cbar_label`, and a chart-level source or matching `cell_sources`. Do not calculate new statistics merely to fill the spec: values and error bars must be supplied by the case or computed by a separately documented, requested analysis.
 
+Legend-to-data mapping: series names must be unique so each legend entry maps to exactly one series (validation rejects duplicates). If two series deliberately share a color, the builder warns; give each series a distinct color or explain the shared encoding.
+
 ## Outputs and interpretation
 
 The builder writes:
@@ -91,7 +93,7 @@ The builder writes:
 - `figure.svg`: editable text (`svg.fonttype=none`) and named element IDs;
 - `figure.pdf` and `figure.png` at the requested DPI;
 - `figure_spec.normalized.json`: normalized, JSON-safe input used for rendering;
-- `element_map.csv`: element/series/point to source mapping; for bars, each `series-i-point-j` ID resolves to one rendered rectangle with the same unique SVG ID;
+- `element_map.csv`: element/series/point to source mapping;
 - `technical_report.json`: actual hashes, pixel dimensions, font selection and missing-value warnings.
 
 `status: exported` means only that structural validation and exports completed. The Agent must still open the PNG/PDF, inspect labels, arrows, overlaps, units, legend and data mapping, and state semantic/visual review separately in `result.json`. If source-preserving editing is requested, copy the original first, edit the copy, retain the original, and record exact changes.
