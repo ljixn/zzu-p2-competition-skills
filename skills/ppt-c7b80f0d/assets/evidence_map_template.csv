@@ -1,0 +1,2 @@
+slide,title,claim,evidence_file,evidence_locator,supports,image_path
+1,Synthetic example row (delete before use),Synthetic claim for interface demonstration only,synthetic_paper.pdf,"synthetic p. 1, Fig. 1","Which exact statement this evidence supports; replace with actual case content",assets/synthetic-figure.png

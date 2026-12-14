@@ -34,7 +34,7 @@ python3 "$SKILL_ROOT/scripts/deck_engine.py" build --spec /app/work/deck_spec.js
 python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 ```
 
-新建模式保留模板母版、版式和主题；若案例要求改编起始 deck，使用 `mode: edit` 和 `source_deck`，不要清空原稿。正文写入真实占位符时保留模板显式定义的 RGB/主题色和较小字号，不套用固定深蓝配色；无正文占位符时才使用引擎的可读性回退样式。输出还包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。
+新建模式保留模板母版、版式和主题；若案例要求改编起始 deck，使用 `mode: edit` 和 `source_deck`，不要清空原稿。输出还包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。
 
 ## 4. 保存后逐页复核
 

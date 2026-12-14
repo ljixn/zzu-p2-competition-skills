@@ -61,8 +61,6 @@ Minimal synthetic schema example:
 
 Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
 
-For an existing body placeholder, the builder reads explicit font size and RGB/theme color from the slide, matching layout and master. It preserves that color and uses a smaller explicit template size, capped at the engine's readable fallback maxima of 20 pt for the claim and 16 pt for bullets; it does not blindly inherit oversized theme defaults. If the layout has no body placeholder, the added textbox retains the 20/16 pt fallback and dark-blue claim. This changes typography only: page text, geometry, evidence and notes are not rewritten. Inspect the rendered slides after every build.
-
 ## Source-preserving edit mode
 
 ```json

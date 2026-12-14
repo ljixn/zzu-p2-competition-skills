@@ -18,7 +18,6 @@ from typing import Any
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.dml import MSO_COLOR_TYPE
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
@@ -223,47 +222,8 @@ def set_notes(slide, notes: str) -> str:
         return "unavailable"
 
 
-def explicit_placeholder_font_style(slide, body) -> tuple[float | None, tuple[Any, Any, float] | None]:
-    """Read explicit body size and RGB/theme color from placeholder inheritance."""
-    candidates = [body]
-    idx = body.placeholder_format.idx
-    for owner in (slide.slide_layout, slide.slide_layout.slide_master):
-        match = next((p for p in owner.placeholders if p.placeholder_format.idx == idx), None)
-        if match is not None:
-            candidates.append(match)
-    size = None
-    color = None
-    for shape in candidates:
-        for paragraph in shape.text_frame.paragraphs:
-            fonts = [paragraph.font, *(run.font for run in paragraph.runs)]
-            for font in fonts:
-                if size is None and font.size is not None:
-                    size = font.size.pt
-                if color is None and font.color.type in (MSO_COLOR_TYPE.RGB, MSO_COLOR_TYPE.SCHEME):
-                    value = font.color.rgb if font.color.type == MSO_COLOR_TYPE.RGB else font.color.theme_color
-                    color = (font.color.type, value, font.color.brightness)
-        if size is not None and color is not None:
-            break
-    return size, color
-
-
-def apply_template_color(run, color: tuple[Any, Any, float] | None) -> None:
-    if color is None:
-        return
-    color_type, value, brightness = color
-    if color_type == MSO_COLOR_TYPE.RGB:
-        run.font.color.rgb = value
-    else:
-        run.font.color.theme_color = value
-    run.font.color.brightness = brightness
-
-
 def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
     body = next((s for s in slide.placeholders if s.placeholder_format.type in (2, 7)), None)
-    inherit_template_style = body is not None
-    template_size, template_color = explicit_placeholder_font_style(slide, body) if body is not None else (None, None)
-    claim_size = min(20.0, template_size) if template_size is not None else 20.0
-    bullet_size = min(16.0, template_size) if template_size is not None else 16.0
     box = spec["body_box"] or {"x": 0.08, "y": 0.24, "w": 0.84, "h": 0.61}
     if body is None:
         body = slide.shapes.add_textbox(int(box["x"] * prs.slide_width), int(box["y"] * prs.slide_height), int(box["w"] * prs.slide_width), int(box["h"] * prs.slide_height))
@@ -287,12 +247,9 @@ def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
         pPr.append(OxmlElement("a:buNone"))
         p.space_after = Pt(8)
         for run in p.runs:
-            run.font.size = Pt(claim_size)
+            run.font.size = Pt(20)
             run.font.bold = True
-            if template_color is not None:
-                apply_template_color(run, template_color)
-            elif not inherit_template_style:
-                run.font.color.rgb = RGBColor(0x17, 0x36, 0x4D)
+            run.font.color.rgb = RGBColor(0x17, 0x36, 0x4D)
         first = False
     for bullet in spec["bullets"]:
         p = tf.paragraphs[0] if first else tf.add_paragraph()
@@ -301,8 +258,7 @@ def add_body(slide, prs: Presentation, spec: dict[str, Any]) -> None:
         p.level = 0
         p.space_after = Pt(5)
         for run in p.runs:
-            run.font.size = Pt(bullet_size)
-            apply_template_color(run, template_color)
+            run.font.size = Pt(16)
     if not first and not spec["claim"] and not spec["bullets"]:
         tf.clear()
 
