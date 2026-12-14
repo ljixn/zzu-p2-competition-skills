@@ -14,10 +14,13 @@ No network access is used. If a required runtime dependency is missing, report i
 ## Build from an actual template
 
 ```bash
+python3 scripts/deck_engine.py validate --spec /app/work/deck_spec.json
 python3 scripts/deck_engine.py build --spec /app/work/deck_spec.json --out /app/output
 python3 scripts/render_deck.py --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 python3 scripts/deck_engine.py inspect --deck /app/output/presentation.pptx --out /app/output/deck_inspection.json
 ```
+
+`validate` parses the spec, checks every mechanical contract, and cross-checks each slide's `layout` against the layouts that actually exist in the template (in edit mode, each `slide_number` against the source deck length). It prints the full numbered layout catalog and a closest-name suggestion when a layout name does not match, so a typo can be fixed without a separate `inspect` round trip. Run it before `build`; it writes nothing.
 
 Minimal synthetic schema example:
 
@@ -60,8 +63,6 @@ Minimal synthetic schema example:
 ```
 
 Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
-
-In build mode, a slide containing body text and images may omit `body_box` only for an unambiguous side-by-side layout. The builder derives a left text column for right-side images or a right text column for left-side images, with a 4% slide-width gap and a minimum text width of 28%. The derived box is recorded in `deck_spec.normalized.json`. An explicit `body_box` always takes precedence; no-image and image-only slides keep their existing behavior. If central or two-sided images leave no readable single text column, the build fails before saving a PPTX and requires an explicit `body_box` or revised image geometry. Edit mode does not infer new layout geometry.
 
 ## Source-preserving edit mode
 

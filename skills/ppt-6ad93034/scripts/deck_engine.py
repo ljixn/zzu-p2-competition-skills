@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import difflib
 import hashlib
 import json
 import math
@@ -74,22 +75,6 @@ def normalized_box(raw: Any, path: str) -> dict[str, float] | None:
     return box
 
 
-def automatic_body_box(images: list[dict[str, Any]], path: str) -> dict[str, float]:
-    """Derive a side text column only when image geometry leaves a readable one."""
-    min_image_left = min(image["box"]["x"] for image in images)
-    max_image_right = max(image["box"]["x"] + image["box"]["w"] for image in images)
-    candidates = []
-    left_width = round(min_image_left - 0.08 - 0.04, 6)
-    if left_width >= 0.28:
-        candidates.append({"x": 0.08, "y": 0.24, "w": left_width, "h": 0.61})
-    right_x = round(max_image_right + 0.04, 6)
-    right_width = round(0.92 - right_x, 6)
-    if right_width >= 0.28:
-        candidates.append({"x": right_x, "y": 0.24, "w": right_width, "h": 0.61})
-    require(candidates, f"{path}.body_box: required because images do not leave a readable non-overlapping text column")
-    return max(candidates, key=lambda box: box["w"])
-
-
 def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     require(isinstance(raw, dict), "spec must be a JSON object")
     require(raw.get("schema_version") == SCHEMA_VERSION, f"schema_version must be {SCHEMA_VERSION}")
@@ -153,9 +138,6 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             seen_numbers.add(slide_number)
         layout = item.get("layout", 1)
         require(isinstance(layout, (str, int)) and not isinstance(layout, bool), f"{path}.layout: layout name or zero-based index required")
-        body_box = normalized_box(item.get("body_box"), f"{path}.body_box")
-        if mode == "build" and body_box is None and (claim or bullets) and images:
-            body_box = automatic_body_box(images, path)
         slides.append({
             "slide_number": slide_number,
             "layout": layout,
@@ -168,7 +150,7 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
             "evidence_optional": item.get("evidence_optional", False) is True,
             "images": images,
             "replacements": replacements,
-            "body_box": body_box,
+            "body_box": normalized_box(item.get("body_box"), f"{path}.body_box"),
             "show_evidence": item.get("show_evidence", True) is True,
         })
     max_slides = raw.get("max_slides")
@@ -193,11 +175,17 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
 
 def find_layout(prs: Presentation, selector: str | int):
     layouts = [layout for master in prs.slide_masters for layout in master.slide_layouts]
+    catalog = "; ".join(f"{i}: {layout.name!r}" for i, layout in enumerate(layouts))
     if isinstance(selector, int):
-        require(0 <= selector < len(layouts), f"layout index {selector} out of range")
+        require(0 <= selector < len(layouts),
+                f"layout index {selector} out of range; this deck has {len(layouts)} layouts (0..{len(layouts) - 1}): {catalog}")
         return layouts[selector]
     matches = [layout for layout in layouts if layout.name == selector]
-    require(len(matches) == 1, f"layout name {selector!r} matched {len(matches)} layouts")
+    if len(matches) != 1:
+        suggestion = difflib.get_close_matches(selector, [layout.name for layout in layouts], n=1, cutoff=0.6)
+        hint = f" Closest layout name: {suggestion[0]!r}." if suggestion else ""
+        require(False,
+                f"layout name {selector!r} matched {len(matches)} layouts; available layouts: {catalog}.{hint}")
     return matches[0]
 
 
@@ -491,9 +479,54 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
     }
 
 
+def validate_spec(spec_path: Path) -> dict[str, Any]:
+    with spec_path.open(encoding="utf-8") as handle:
+        raw = json.load(handle)
+    spec = normalize_spec(raw, spec_path.resolve().parent)
+    deck_file = spec["template"] if spec["mode"] == "build" else spec["source_deck"]
+    available_layouts: list[str] | None = None
+    deck_slide_count: int | None = None
+    if deck_file:
+        prs = Presentation(deck_file)
+        available_layouts = [layout.name for master in prs.slide_masters for layout in master.slide_layouts]
+        deck_slide_count = len(prs.slides)
+        if spec["mode"] == "build":
+            for i, slide_spec in enumerate(spec["slides"]):
+                selector = slide_spec["layout"]
+                path = f"slides[{i}].layout"
+                if isinstance(selector, int):
+                    require(0 <= selector < len(available_layouts),
+                            f"{path}: index {selector} out of range; this deck has {len(available_layouts)} layouts (0..{len(available_layouts) - 1}): " +
+                            "; ".join(f"{idx}: {name!r}" for idx, name in enumerate(available_layouts)))
+                else:
+                    if selector not in available_layouts:
+                        suggestion = difflib.get_close_matches(selector, available_layouts, n=1, cutoff=0.6)
+                        hint = f" Closest layout name: {suggestion[0]!r}." if suggestion else ""
+                        require(False,
+                                f"{path}: name {selector!r} not found; available layouts: " +
+                                "; ".join(f"{idx}: {name!r}" for idx, name in enumerate(available_layouts)) + "." + hint)
+        else:
+            for i, slide_spec in enumerate(spec["slides"]):
+                number = slide_spec["slide_number"]
+                require(1 <= number <= deck_slide_count,
+                        f"slides[{i}].slide_number: {number} exceeds source deck length {deck_slide_count}")
+    return {
+        "schema_version": "academic-deck-validation/v1",
+        "status": "valid",
+        "case_id": spec["case_id"],
+        "mode": spec["mode"],
+        "slide_count": len(spec["slides"]),
+        "available_layouts": available_layouts,
+        "deck_slide_count": deck_slide_count,
+        "technical_scope": "Mechanical spec and layout cross-check only; scientific, narrative and visual quality require separate review.",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    validate_parser = sub.add_parser("validate")
+    validate_parser.add_argument("--spec", type=Path, required=True)
     build_parser = sub.add_parser("build")
     build_parser.add_argument("--spec", type=Path, required=True)
     build_parser.add_argument("--out", type=Path, required=True)
@@ -502,7 +535,9 @@ def main() -> int:
     inspect_parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     try:
-        if args.command == "build":
+        if args.command == "validate":
+            report = validate_spec(args.spec)
+        elif args.command == "build":
             with args.spec.open(encoding="utf-8") as handle:
                 raw = json.load(handle)
             spec = normalize_spec(raw, args.spec.resolve().parent)
@@ -515,7 +550,10 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     except (DeckError, json.JSONDecodeError, OSError, ValueError) as exc:
-        print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        detail = str(exc)
+        if isinstance(exc, json.JSONDecodeError):
+            detail = f"invalid JSON at line {exc.lineno} column {exc.colno}: {exc.msg}"
+        print(json.dumps({"status": "failed", "error": detail}, ensure_ascii=False), file=sys.stderr)
         return 2
 
 

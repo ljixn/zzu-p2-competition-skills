@@ -28,9 +28,12 @@ description: 当需要生成、局部修改或迭代学术 PPT，保持论文事
 ```bash
 SKILL_ROOT=/skills/weekly-skill
 python3 "$SKILL_ROOT/scripts/deck_engine.py" inspect --deck /path/to/actual-starting-deck.pptx --out /app/work/before_inspection.json
+python3 "$SKILL_ROOT/scripts/deck_engine.py" validate --spec /app/work/deck_spec.json
 python3 "$SKILL_ROOT/scripts/deck_engine.py" build --spec /app/work/deck_spec.json --out /app/output
 python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 ```
+
+`validate` 在构建前核对规格的全部机械合同；编辑模式会把每个 `slide_number` 与起始 deck 实际页数对照，版式名不匹配时给出可用版式清单和最接近名称。
 
 新建模式使用 `template`；改编模式使用 `mode: edit` 和 `source_deck`。输出 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 和技术报告。保留修改前后检查文件，使逐页 diff 可复核。
 
