@@ -17,7 +17,6 @@ description: 当需要从装置清单、装配说明、实验步骤或研究计�
 
 - 部件节点保留来源名称、数量和必要接口标识；同类部件用唯一 ID，不凭外形合并。
 - 连接、装配、包含与并列分别表达，不把空间邻接当作管路连接，不补画材料未说明的接口。
-- 连线端点和箭头尖端按节点实际形状（含圆角边距和菱形轮廓）及曲线路径贴合；不得为掩盖断头或端点埋入而改动材料要求的节点位置和形状。曲线抑制端的 T 形符号须完整可见，并与终点切线垂直。重叠节点仍需修正规格，引擎不替代材料布局。
 - 主序列按来源编号；并行支路、循环回流、终止条件与阶段依赖用相应拓扑表达。步骤编号与正文逐条对应。
 - 物料、能量和信息流向使用有向边；分流、合流、回流与废料出口不得出现无来源箭头或反向连接。
 - 技术路线按阶段目标、输入输出和依赖组织，而非把所有研究内容并列排列。每个科学/工程元素均填来源锚点。
@@ -29,6 +28,8 @@ SKILL_ROOT=/skills/weekly-skill
 python3 "$SKILL_ROOT/scripts/figure_engine.py" validate --spec /app/work/figure_spec.json
 python3 "$SKILL_ROOT/scripts/figure_engine.py" build --spec /app/work/figure_spec.json --out /app/output
 ```
+
+`validate` 会一次性列出全部结构问题（以 ` | ` 连接），错误信息附带合法取值与已声明节点清单；图例与连接不一致时返回 `status: valid` 并附 `warnings`，须逐条处理后再进入 build。
 
 输出 SVG、PDF、PNG、`element_map.csv`、规范化规格和技术报告。复杂接口可在 SVG 副本上精细调整，但须保留文本、命名元素和来源映射，并用 `render-svg` 重新导出。
 

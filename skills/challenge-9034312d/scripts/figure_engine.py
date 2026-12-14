@@ -50,7 +50,9 @@ FONT_CANDIDATES = [
 
 
 class SpecError(ValueError):
-    pass
+    def __init__(self, message: str, problems: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.problems = list(problems) if problems else [message]
 
 
 def require(condition: bool, message: str) -> None:
@@ -63,6 +65,16 @@ def finite_number(value: Any, path: str) -> float:
     result = float(value)
     require(math.isfinite(result), f"{path}: expected finite number")
     return result
+
+
+def tolerant_number(value: Any, path: str) -> float:
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            value = float(text)
+        except ValueError:
+            raise SpecError(f"{path}: expected a number, got non-numeric string {text!r}")
+    return finite_number(value, path)
 
 
 def optional_number(value: Any, path: str) -> float:
@@ -150,15 +162,15 @@ def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
     result = {
         "id": node_id,
         "label": label,
-        "x": finite_number(node.get("x"), f"{path}.x"),
-        "y": finite_number(node.get("y"), f"{path}.y"),
-        "w": finite_number(node.get("w", 0.16), f"{path}.w"),
-        "h": finite_number(node.get("h", 0.09), f"{path}.h"),
+        "x": tolerant_number(node.get("x"), f"{path}.x"),
+        "y": tolerant_number(node.get("y"), f"{path}.y"),
+        "w": tolerant_number(node.get("w", 0.16), f"{path}.w"),
+        "h": tolerant_number(node.get("h", 0.09), f"{path}.h"),
         "shape": str(node.get("shape", "rounded" if kind == "nodes" else "rect")),
         "fill": str(node.get("fill", "#EAF2F8" if kind == "nodes" else "#F7F9FA")),
         "stroke": str(node.get("stroke", "#1F2933")),
-        "font_size": finite_number(node.get("font_size", 10), f"{path}.font_size"),
-        "wrap": int(node.get("wrap", 18)),
+        "font_size": tolerant_number(node.get("font_size", 10), f"{path}.font_size"),
+        "wrap": tolerant_wrap(node.get("wrap", 18), f"{path}.wrap"),
         "decorative": decorative,
         "source": anchor(node.get("source"), f"{path}.source", required=not decorative),
     }
@@ -171,54 +183,129 @@ def normalize_node(node: Any, index: int, kind: str = "node") -> dict[str, Any]:
     return result
 
 
-def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
-    result = normalize_common(spec)
-    nodes = [normalize_node(n, i, "nodes") for i, n in enumerate(spec.get("nodes", []))]
-    groups = [normalize_node(g, i, "groups") for i, g in enumerate(spec.get("groups", []))]
-    require(nodes or groups, "diagram requires at least one node or group")
-    ids = [n["id"] for n in nodes + groups]
-    require(len(ids) == len(set(ids)), "node/group ids must be unique")
-    node_ids = {n["id"] for n in nodes}
-    edges: list[dict[str, Any]] = []
-    for i, edge in enumerate(spec.get("edges", [])):
-        path = f"edges[{i}]"
-        require(isinstance(edge, dict), f"{path}: expected object")
-        edge_id = str(edge.get("id", f"e{i+1}")).strip()
-        require(re.fullmatch(r"[A-Za-z0-9_.:-]+", edge_id) is not None, f"{path}.id: invalid")
-        src = str(edge.get("from", "")).strip()
-        dst = str(edge.get("to", "")).strip()
-        require(src in node_ids, f"{path}.from: unknown node {src}")
-        require(dst in node_ids, f"{path}.to: unknown node {dst}")
-        kind = str(edge.get("kind", "flow"))
-        require(kind in EDGE_STYLES, f"{path}.kind: unsupported {kind}")
-        edges.append({
-            "id": edge_id,
-            "from": src,
-            "to": dst,
-            "kind": kind,
-            "label": str(edge.get("label", "")).strip(),
-            "color": str(edge.get("color", "#1F2933")),
-            "linewidth": finite_number(edge.get("linewidth", 1.6), f"{path}.linewidth"),
-            "rad": finite_number(edge.get("rad", 0), f"{path}.rad"),
-            "label_dx": finite_number(edge.get("label_dx", 0), f"{path}.label_dx"),
-            "label_dy": finite_number(edge.get("label_dy", 0.018), f"{path}.label_dy"),
-            "source": anchor(edge.get("source"), f"{path}.source", required=edge.get("decorative", False) is not True),
-            "decorative": edge.get("decorative", False) is True,
-        })
-    edge_ids = [e["id"] for e in edges]
-    require(len(edge_ids) == len(set(edge_ids)), "edge ids must be unique")
-    legend = []
-    for i, item in enumerate(spec.get("legend", [])):
-        require(isinstance(item, dict), f"legend[{i}]: expected object")
-        label = str(item.get("label", "")).strip()
-        kind = str(item.get("kind", "")).strip()
-        require(bool(label), f"legend[{i}].label: required")
-        require(kind in EDGE_STYLES or kind == "node", f"legend[{i}].kind: unsupported")
-        legend.append({"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))})
-    result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
+def tolerant_wrap(value: Any, path: str) -> int:
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        raise SpecError(f"{path}: expected an integer, got {value!r}")
+    require(0 <= result <= 200, f"{path}: expected 0..200")
     return result
 
 
+def normalize_each(items: Any, normalize_one: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    if not isinstance(items, list):
+        raise SpecError("expected an array")
+    results: list[dict[str, Any]] = []
+    problems: list[str] = []
+    for index, item in enumerate(items):
+        try:
+            results.append(normalize_one(item, index))
+        except SpecError as exc:
+            problems.extend(exc.problems)
+    return results, problems
+
+
+def normalize_edge(edge: Any, index: int, node_ids: set[str]) -> dict[str, Any]:
+    path = f"edges[{index}]"
+    require(isinstance(edge, dict), f"{path}: expected object")
+    edge_id = str(edge.get("id", f"e{index+1}")).strip()
+    require(re.fullmatch(r"[A-Za-z0-9_.:-]+", edge_id) is not None, f"{path}.id: invalid")
+    src = str(edge.get("from", "")).strip()
+    dst = str(edge.get("to", "")).strip()
+    require(bool(src), f"{path}.from: required")
+    require(bool(dst), f"{path}.to: required")
+    require(src in node_ids, f"{path}.from: unknown node '{src}' (declared nodes: {', '.join(sorted(node_ids)) or 'none'})")
+    require(dst in node_ids, f"{path}.to: unknown node '{dst}' (declared nodes: {', '.join(sorted(node_ids)) or 'none'})")
+    kind = str(edge.get("kind", "flow"))
+    require(kind in EDGE_STYLES, f"{path}.kind: unsupported '{kind}'; expected one of {', '.join(sorted(EDGE_STYLES))}")
+    return {
+        "id": edge_id,
+        "from": src,
+        "to": dst,
+        "kind": kind,
+        "label": str(edge.get("label", "")).strip(),
+        "color": str(edge.get("color", "#1F2933")),
+        "linewidth": tolerant_number(edge.get("linewidth", 1.6), f"{path}.linewidth"),
+        "rad": tolerant_number(edge.get("rad", 0), f"{path}.rad"),
+        "label_dx": tolerant_number(edge.get("label_dx", 0), f"{path}.label_dx"),
+        "label_dy": tolerant_number(edge.get("label_dy", 0.018), f"{path}.label_dy"),
+        "source": anchor(edge.get("source"), f"{path}.source", required=edge.get("decorative", False) is not True),
+        "decorative": edge.get("decorative", False) is True,
+    }
+
+
+def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
+    result = normalize_common(spec)
+    problems: list[str] = []
+    nodes, node_problems = normalize_each(spec.get("nodes", []), lambda n, i: normalize_node(n, i, "nodes"))
+    groups, group_problems = normalize_each(spec.get("groups", []), lambda g, i: normalize_node(g, i, "groups"))
+    problems.extend(node_problems)
+    problems.extend(group_problems)
+    if not nodes and not groups:
+        problems.append("diagram requires at least one node or group")
+    ids = [n["id"] for n in nodes + groups]
+    duplicated_ids = sorted({i for i in ids if ids.count(i) > 1})
+    if duplicated_ids:
+        problems.append("node/group ids must be unique; duplicated: " + ", ".join(duplicated_ids))
+    node_ids = {n["id"] for n in nodes}
+    edges, edge_problems = normalize_each(spec.get("edges", []), lambda e, i: normalize_edge(e, i, node_ids))
+    problems.extend(edge_problems)
+    edge_ids = [e["id"] for e in edges]
+    duplicated_edge_ids = sorted({i for i in edge_ids if edge_ids.count(i) > 1})
+    if duplicated_edge_ids:
+        problems.append("edge ids must be unique; duplicated: " + ", ".join(duplicated_edge_ids))
+    for edge in edges:
+        if edge["from"] == edge["to"] and not edge["decorative"]:
+            problems.append(
+                f"edge '{edge['id']}' connects node '{edge['from']}' to itself; a connection needs two distinct units — "
+                "split the unit, point the edge at the real target, or mark it decorative if it is only layout"
+            )
+    seen_connections: dict[tuple[str, str, str, str], list[str]] = {}
+    for edge in edges:
+        if edge["decorative"]:
+            continue
+        key = (edge["from"], edge["to"], edge["kind"], edge["label"])
+        seen_connections.setdefault(key, []).append(edge["id"])
+    for (src, dst, kind, label), edge_id_list in seen_connections.items():
+        if len(edge_id_list) > 1:
+            label_note = f", label '{label}'" if label else ""
+            problems.append(
+                f"edges {', '.join(edge_id_list)} are duplicate connections {src}→{dst} (kind {kind}{label_note}); "
+                "keep one, or make them distinct real connections with different kinds, labels and sources"
+            )
+    legend, legend_problems = normalize_each(spec.get("legend", []), normalize_legend_item)
+    problems.extend(legend_problems)
+    legend_warnings = legend_consistency_warnings(edges, legend)
+    if problems:
+        raise SpecError(" | ".join(problems), problems)
+    result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend, "_legend_warnings": legend_warnings})
+    return result
+
+
+def normalize_legend_item(item: Any, index: int) -> dict[str, Any]:
+    path = f"legend[{index}]"
+    require(isinstance(item, dict), f"{path}: expected object")
+    label = str(item.get("label", "")).strip()
+    kind = str(item.get("kind", "")).strip()
+    require(bool(label), f"{path}.label: required")
+    require(kind in EDGE_STYLES or kind == "node", f"{path}.kind: unsupported '{kind}'; expected one of {', '.join(sorted(EDGE_STYLES))} or node")
+    return {"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))}
+
+
+def legend_consistency_warnings(edges: list[dict[str, Any]], legend: list[dict[str, Any]]) -> list[str]:
+    warnings: list[str] = []
+    used_kinds = [e["kind"] for e in edges if not e["decorative"]]
+    used_set = set(used_kinds)
+    if legend:
+        legend_edge_kinds = {item["kind"] for item in legend if item["kind"] in EDGE_STYLES}
+        for item in legend:
+            if item["kind"] in EDGE_STYLES and item["kind"] not in used_set:
+                warnings.append(f"legend entry '{item['label']}' ({item['kind']}) matches no edge; remove it or restore the missing edge")
+        for kind in sorted(used_set - legend_edge_kinds):
+            warnings.append(f"edge kind '{kind}' is used by {used_kinds.count(kind)} non-decorative edge(s) but has no legend entry")
+    elif used_set:
+        warnings.append(f"{len(used_kinds)} non-decorative connection(s) use {len(used_set)} edge kind(s) but no legend is provided")
+    return warnings
 def normalize_series(series: Any, index: int, chart_type: str, x_count: int | None) -> dict[str, Any]:
     path = f"chart.series[{index}]"
     require(isinstance(series, dict), f"{path}: expected object")
@@ -365,86 +452,25 @@ def rectangle_boundary(node: dict[str, Any], toward: tuple[float, float], ellips
     return node["x"] + dx * scale, node["y"] + dy * scale
 
 
-def make_node_patch(node: dict[str, Any], group: bool = False) -> Any:
+def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
     x, y, w, h = node["x"], node["y"], node["w"], node["h"]
     common = {"facecolor": node["fill"], "edgecolor": node["stroke"], "linewidth": 1.2 if not group else 1.0, "zorder": 1 if group else 4}
     if node["shape"] == "ellipse":
-        return Ellipse((x, y), w, h, **common)
-    if node["shape"] == "diamond":
+        patch = Ellipse((x, y), w, h, **common)
+    elif node["shape"] == "diamond":
         from matplotlib.patches import Polygon
-        return Polygon([(x, y+h/2), (x+w/2, y), (x, y-h/2), (x-w/2, y)], closed=True, **common)
-    if node["shape"] == "rounded":
-        return FancyBboxPatch((x-w/2, y-h/2), w, h, boxstyle="round,pad=0.008,rounding_size=0.015", **common)
-    return Rectangle((x-w/2, y-h/2), w, h, **common)
-
-
-def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
-    patch = make_node_patch(node, group)
+        patch = Polygon([(x, y+h/2), (x+w/2, y), (x, y-h/2), (x-w/2, y)], closed=True, **common)
+    elif node["shape"] == "rounded":
+        patch = FancyBboxPatch((x-w/2, y-h/2), w, h, boxstyle="round,pad=0.008,rounding_size=0.015", **common)
+    else:
+        patch = Rectangle((x-w/2, y-h/2), w, h, **common)
     patch.set_gid(("group-" if group else "node-") + node["id"])
     ax.add_patch(patch)
     if group:
-        text = ax.text(node["x"] - node["w"]/2 + 0.015, node["y"] - node["h"]/2 + 0.015, wrap_label(node["label"], node["wrap"]), ha="left", va="bottom", fontsize=min(node["font_size"], 9), color="#4B5563", zorder=5)
+        text = ax.text(x - w/2 + 0.015, y - h/2 + 0.015, wrap_label(node["label"], node["wrap"]), ha="left", va="bottom", fontsize=min(node["font_size"], 9), color="#4B5563", zorder=5)
     else:
-        text = ax.text(node["x"], node["y"], wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], color="#17202A", zorder=5)
+        text = ax.text(x, y, wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], color="#17202A", zorder=5)
     text.set_gid(("group-label-" if group else "node-label-") + node["id"])
-
-
-def overlapping_bounds(source: dict[str, Any], target: dict[str, Any]) -> bool:
-    return abs(source["x"] - target["x"]) <= (source["w"] + target["w"]) / 2 and abs(source["y"] - target["y"]) <= (source["h"] + target["h"]) / 2
-
-
-def connector_display_vertices(arrow: Any) -> np.ndarray:
-    path = arrow.get_path()
-    vertices = np.asarray(path.vertices, dtype=float)
-    codes = list(path.codes) if path.codes is not None else [2] * len(vertices)
-    connector_end = next((index for index in range(1, len(codes)) if codes[index] == 1), len(codes))
-    return arrow.get_transform().transform(vertices[:connector_end])
-
-
-def terminal_geometry(edge: dict[str, Any], arrow: Any, start: tuple[float, float], end: tuple[float, float], warnings: list[str]) -> tuple[Any, np.ndarray, np.ndarray]:
-    transform = arrow.get_transform()
-    vertices = connector_display_vertices(arrow)
-    if len(vertices) >= 2:
-        end_display = vertices[-1]
-        tangent = end_display - vertices[-2]
-    else:
-        end_display = transform.transform(end)
-        tangent = np.zeros(2)
-    length = float(np.linalg.norm(tangent))
-    if length <= 1e-12:
-        fallback = transform.transform(np.asarray([start, end], dtype=float))
-        tangent = fallback[1] - fallback[0]
-        length = float(np.linalg.norm(tangent))
-        warnings.append(f"Edge '{edge['id']}' has degenerate terminal geometry; inspect overlapping nodes and curvature.")
-    if length <= 1e-12:
-        tangent = np.asarray([1.0, 0.0])
-        length = 1.0
-    return transform, end_display, tangent / length
-
-
-def add_arrowhead(fig: Any, ax: Any, edge: dict[str, Any], arrow: Any, start: tuple[float, float], end: tuple[float, float], warnings: list[str]) -> None:
-    from matplotlib.patches import Polygon
-    transform, tip, tangent = terminal_geometry(edge, arrow, start, end, warnings)
-    perpendicular = np.asarray([-tangent[1], tangent[0]])
-    scale = fig.dpi / 72.0
-    base = tip - tangent * 6.0 * scale
-    half_width = 3.0 * scale
-    head_display = np.asarray([base + perpendicular * half_width, tip, base - perpendicular * half_width])
-    head = Polygon(transform.inverted().transform(head_display), closed=True, facecolor=edge["color"], edgecolor=edge["color"], linewidth=edge["linewidth"], zorder=3)
-    head.set_gid("edge-arrowhead-" + edge["id"])
-    ax.add_patch(head)
-
-
-def add_inhibition_bar(fig: Any, ax: Any, edge: dict[str, Any], arrow: Any, start: tuple[float, float], end: tuple[float, float], warnings: list[str]) -> None:
-    transform, end_display, tangent = terminal_geometry(edge, arrow, start, end, warnings)
-    perpendicular = np.asarray([-tangent[1], tangent[0]])
-    half_length_px = 7.0 * fig.dpi / 72.0
-    inverse = transform.inverted()
-    plus = inverse.transform(end_display + perpendicular * half_length_px)
-    minus = inverse.transform(end_display - perpendicular * half_length_px)
-    bar = Line2D([minus[0], plus[0]], [minus[1], plus[1]], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=4.5)
-    bar.set_gid("edge-inhibition-bar-" + edge["id"])
-    ax.add_line(bar)
 
 
 def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
@@ -453,38 +479,28 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     for group in spec["groups"]:
         draw_node(ax, group, group=True)
     node_by_id = {n["id"]: n for n in spec["nodes"]}
-    arrow_records: list[tuple[dict[str, Any], Any, tuple[float, float], tuple[float, float], bool]] = []
     for edge in spec["edges"]:
         source = node_by_id[edge["from"]]
         target = node_by_id[edge["to"]]
         start = rectangle_boundary(source, (target["x"], target["y"]), source["shape"] == "ellipse")
         end = rectangle_boundary(target, (source["x"], source["y"]), target["shape"] == "ellipse")
         linestyle, arrowstyle, _ = EDGE_STYLES[edge["kind"]]
-        self_edge = source["id"] == target["id"]
-        if self_edge:
+        if source["id"] == target["id"]:
             start = (source["x"] + source["w"] * 0.3, source["y"] + source["h"] * 0.5)
             end = (source["x"] - source["w"] * 0.3, source["y"] + source["h"] * 0.5)
-        pos_a, pos_b = start, end
-        patch_a = patch_b = None
-        shape_clipped = not self_edge and not overlapping_bounds(source, target)
-        if shape_clipped:
-            patch_a = make_node_patch(source)
-            patch_b = make_node_patch(target)
-            patch_a.set_transform(ax.transData)
-            patch_b.set_transform(ax.transData)
-            pos_a = (source["x"], source["y"])
-            pos_b = (target["x"], target["y"])
-        terminal_without_head = edge["kind"] in {"inhibition", "binding"}
-        plain_connector = terminal_without_head or shape_clipped
-        shrink = 0.0 if plain_connector else 2.0
-        common = {"patchA": patch_a, "patchB": patch_b, "shrinkA": shrink, "shrinkB": shrink, "linestyle": linestyle, "linewidth": edge["linewidth"], "color": edge["color"], "connectionstyle": f"arc3,rad={edge['rad']}", "zorder": 2}
-        if plain_connector:
-            arrow = FancyArrowPatch(pos_a, pos_b, arrowstyle="-", **common)
+        if edge["kind"] in {"inhibition", "binding"}:
+            arrow = FancyArrowPatch(start, end, arrowstyle="-", linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
         else:
-            arrow = FancyArrowPatch(pos_a, pos_b, arrowstyle=arrowstyle, mutation_scale=14, **common)
+            arrow = FancyArrowPatch(start, end, arrowstyle=arrowstyle, mutation_scale=14, linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
         arrow.set_gid("edge-" + edge["id"])
         ax.add_patch(arrow)
-        arrow_records.append((edge, arrow, start, end, shape_clipped))
+        if edge["kind"] == "inhibition":
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            length = math.hypot(dx, dy) or 1
+            px, py = -dy / length * 0.009, dx / length * 0.009
+            bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=3)
+            bar.set_gid("edge-inhibition-bar-" + edge["id"])
+            ax.add_line(bar)
         if edge["label"]:
             label = ax.text((start[0]+end[0])/2 + edge["label_dx"], (start[1]+end[1])/2 + edge["label_dy"], edge["label"], ha="center", va="bottom", fontsize=8.5, color=edge["color"], zorder=6, bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 0.5})
             label.set_gid("edge-label-" + edge["id"])
@@ -507,14 +523,6 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     if spec["notes"]:
         note = ax.text(0.01, 0.01, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
         note.set_gid("figure-notes")
-    custom_heads = [record for record in arrow_records if record[4] and record[0]["kind"] not in {"inhibition", "binding"}]
-    inhibitions = [record for record in arrow_records if record[0]["kind"] == "inhibition"]
-    if custom_heads or inhibitions:
-        fig.canvas.draw()
-        for edge, arrow, start, end, _ in custom_heads:
-            add_arrowhead(fig, ax, edge, arrow, start, end, warnings)
-        for edge, arrow, start, end, _ in inhibitions:
-            add_inhibition_bar(fig, ax, edge, arrow, start, end, warnings)
     rows = []
     for group in spec["groups"]:
         file_value, locator, quote = anchor_text(group["source"])
@@ -616,6 +624,7 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
     with spec_path.open(encoding="utf-8") as handle:
         raw = json.load(handle)
     spec = normalize_spec(raw)
+    legend_warnings = spec.pop("_legend_warnings", [])
     out_dir.mkdir(parents=True, exist_ok=True)
     normalized_path = out_dir / "figure_spec.normalized.json"
     normalized_path.write_text(json.dumps(json_safe(spec), ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -625,6 +634,7 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
             fig, rows, family, warnings = draw_diagram(spec)
         else:
             fig, rows, family, warnings = draw_chart(spec)
+        warnings.extend(legend_warnings)
         svg_path = out_dir / "figure.svg"
         pdf_path = out_dir / "figure.pdf"
         png_path = out_dir / "figure.png"
@@ -710,6 +720,9 @@ def main() -> int:
             with args.spec.open(encoding="utf-8") as handle:
                 spec = normalize_spec(json.load(handle))
             report = {"status": "valid", "kind": spec["kind"], "case_id": spec["case_id"]}
+            legend_warnings = spec.pop("_legend_warnings", [])
+            if legend_warnings:
+                report["warnings"] = legend_warnings
         else:
             require(72 <= args.dpi <= 1200, "dpi must be between 72 and 1200")
             report = render_svg(args.svg, args.out, args.dpi)

@@ -12,6 +12,14 @@ python3 scripts/figure_engine.py render-svg --svg /app/work/edited.svg --out /ap
 
 Dependencies: Python 3, Matplotlib, NumPy and Pillow. `render-svg` additionally uses CairoSVG. No network access is used. If CairoSVG is unavailable, use the native builder or an actually available SVG renderer and record the limitation.
 
+## Validation behavior
+
+- `validate` and `build` collect every structural problem in one pass and report them joined by ` | `, so a single run lists all fixes needed instead of one error per round-trip.
+- Error messages are actionable: unsupported `kind`/`shape` values list the accepted set; unknown edge endpoints list the declared node ids; duplicate node/edge ids and duplicate connections (same `from`/`to`/`kind`/`label`) are named with their ids.
+- A non-decorative edge whose `from` equals its `to` is rejected as a self-loop; split the unit, retarget the edge, or mark it `decorative: true` when it is layout only.
+- Numeric node/edge fields (`x`, `y`, `w`, `h`, `font_size`, `linewidth`, `rad`, `label_dx`, `label_dy`) and `wrap` accept numeric strings such as `"0.3"` and normalize them to numbers.
+- Legend consistency is advisory: an orphan legend entry, an edge kind without a legend entry, or non-decorative edges with no legend keep `status: valid` but add `warnings` to the validate report and to `technical_report.json`. Fix or justify each warning before treating the figure as final.
+
 ## Shared fields
 
 ```json
@@ -60,14 +68,6 @@ Use `point_sources` for point-level table cells when available; otherwise the se
 ```
 
 Coordinates are normalized to `[0,1]`, with `(0,0)` at the lower left. Shapes: `rounded`, `rect`, `ellipse`, `diamond`. Edge kinds: `activation`, `inhibition`, `binding`, `modification`, `transport`, `flow`, `dependency`. Activation/flow use arrows; inhibition uses a terminal T bar; binding has no arrowhead. Use `rad` for a curved branch or feedback edge, and optional `label_dx`/`label_dy` to move an edge label away from nodes or crossings. Group labels are placed at the group's lower-left interior. Set useful unique IDs because they become SVG group/element IDs.
-
-### Shape- and curve-aware connector geometry
-
-For nodes with disjoint bounding boxes, the engine clips each straight or curved connector against the **actual Matplotlib node-patch paths** (`patchA`/`patchB`), including the rounded rectangle's padding and the diamond's true vertices. It does not move node centers, change their dimensions, infer ports, or alter source mappings. Headed connectors use zero endpoint shrink and a separate editable filled triangular head, 6 pt long and 6 pt wide, aligned with the actual terminal curve tangent. This prevents the built-in arrow style from introducing an additional visible gap. Binding and inhibition connectors also use zero shrink so their lines meet the visible boundary.
-
-An inhibition T bar is centered on the actual connector endpoint and constructed perpendicular to the terminal curve tangent in display coordinates. Its total length is 14 pt, independent of canvas aspect ratio. The complete T bar is drawn above the node fill but below text labels, so the node cannot hide its inner half. This avoids chord-based angle errors, nonuniform $x/y$ scaling errors and terminal-symbol occlusion.
-
-Self-edges and nodes with overlapping bounding boxes retain a legacy-anchor fallback rather than risking empty patch-clipping paths; headed fallback edges keep the original built-in arrowheads and 2 pt shrink. Such layouts still require manual inspection and correction; the engine does not route around unrelated nodes or resolve overlapping entities. Use a nonzero `rad` for a visible self-loop. Edge labels keep their documented `label_dx`/`label_dy` controls and are not automatically relaid out. Chart rendering is unaffected by these diagram-connector rules.
 
 ## Chart fields
 
