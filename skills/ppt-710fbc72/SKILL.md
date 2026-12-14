@@ -21,7 +21,6 @@ description: 当需要把论文、图表或既有 PPT 真实套入指定模板�
 - 保持主题字体、字号层级、主题色、页脚和页码；缺占位符时使用与模板一致的替代布局或有记录的文本框，不擅自重设整套主题。
 - 长标题和正文通过改写、换行或分页解决，不靠压到不可读字号硬塞。整册采用一致的对齐、留白和间距。
 - 图片使用 `box` 等比适配，保留图号、单位与图例；每页及每张图片都有精确证据映射。
-- 适合单页呈现的结果矩阵使用 `tables[]` 生成原生可编辑表格。逐字转录表头和单元格，数值用字符串保留尾随零、上下限与有效数字，单位进入表头或单元格；提供来源忠实的 `caption` 和表格级 `evidence`。每表最多 6 列、12 个数据行，超出时在页数允许范围内按源表结构分页，不自行汇总、四舍五入或补值。保存后核对实际单元格并检查表题、表格、正文和页脚无重叠。
 - 备注与页面结论对应但不重复；编辑任务明确保留和修改范围。
 
 ## 3. 真实继承、保存与渲染
@@ -29,9 +28,12 @@ description: 当需要把论文、图表或既有 PPT 真实套入指定模板�
 ```bash
 SKILL_ROOT=/skills/weekly-skill
 python3 "$SKILL_ROOT/scripts/deck_engine.py" inspect --deck /path/to/actual-template.pptx --out /app/work/template_inspection.json
+python3 "$SKILL_ROOT/scripts/deck_engine.py" validate --spec /app/work/deck_spec.json
 python3 "$SKILL_ROOT/scripts/deck_engine.py" build --spec /app/work/deck_spec.json --out /app/output
 python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 ```
+
+`validate` 在构建前核对规格的全部机械合同，并把每页 `layout` 与模板实际存在的版式逐项对照；版式名不匹配时直接给出可用版式清单和最接近名称，避免先构建失败再回头查模板。
 
 新建模式从 `template` 加载并保留母版/布局；改编既有 deck 使用 `mode: edit` 和 `source_deck`，不得清空原稿。输出 `evidence_map.csv`、`change_log.csv`、技术报告和逐页渲染。
 

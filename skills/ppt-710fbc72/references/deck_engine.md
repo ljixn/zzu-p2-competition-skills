@@ -14,10 +14,13 @@ No network access is used. If a required runtime dependency is missing, report i
 ## Build from an actual template
 
 ```bash
+python3 scripts/deck_engine.py validate --spec /app/work/deck_spec.json
 python3 scripts/deck_engine.py build --spec /app/work/deck_spec.json --out /app/output
 python3 scripts/render_deck.py --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 python3 scripts/deck_engine.py inspect --deck /app/output/presentation.pptx --out /app/output/deck_inspection.json
 ```
+
+`validate` parses the spec, checks every mechanical contract, and cross-checks each slide's `layout` against the layouts that actually exist in the template (in edit mode, each `slide_number` against the source deck length). It prints the full numbered layout catalog and a closest-name suggestion when a layout name does not match, so a typo can be fixed without a separate `inspect` round trip. Run it before `build`; it writes nothing.
 
 Minimal synthetic schema example:
 
@@ -61,24 +64,6 @@ Minimal synthetic schema example:
 
 Layout is a zero-based index across all masters or an exact unique layout name. Use `inspect` on the template first. `clear_template_slides: true` removes example slides while preserving masters, layouts and theme; set it to false only when those slides must remain. For an existing presentation that must be adapted, use `edit` mode instead of clearing it.
 
-## Native source-bound tables
-
-Use `tables[]` on a slide for a compact result matrix that should remain editable. Transcribe cells from the actual source; use strings for numerical values so trailing zeros, inequalities and significant figures are not changed by JSON numeric conversion.
-
-```json
-{
-  "box": {"x": 0.12, "y": 0.42, "w": 0.76, "h": 0.38},
-  "caption": "Table 1. Source-faithful table title and units.",
-  "columns": ["Method", "Accuracy (%)", "F1 (%)"],
-  "column_widths": [0.34, 0.33, 0.33],
-  "rows": [["Baseline", "91.20", "88.70"], ["Proposed", "93.40", "91.10"]],
-  "font_size": 11,
-  "evidence": {"file": "paper.pdf", "locator": "p. 6, Table 1", "supports": "The exact headers, values and units shown in this native table"}
-}
-```
-
-The builder creates an actual PowerPoint table with theme table styling, bold header, banded rows and 9–14 pt cell text. `column_widths` are positive relative weights normalized to the table width. The caption stays above the table inside the original `box`; caption and table regions do not overlap. Tables are limited to 1–6 columns and 1–12 data rows. Ragged rows, empty cells, non-finite values, captions over 180 characters or boxes too small for readable rows fail with exit code 2. Split a larger source table across allowed slides rather than shrinking below 9 pt or silently dropping rows. Table cells are included in saved-deck inspection, `deck_outline.md` and `evidence_map.csv`; scientific transcription still requires source review. Slides without `tables[]` retain the original behavior.
-
 ## Source-preserving edit mode
 
 ```json
@@ -99,7 +84,7 @@ The builder creates an actual PowerPoint table with theme table styling, bold he
 }
 ```
 
-Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio, and new `tables[]` create native editable tables without clearing existing slide objects.
+Edit mode always saves to a new `/app/output/presentation.pptx`; it does not overwrite `source_deck`. `slide_number` is 1-based. Replacements operate within individual text runs; if a target spans runs, use a case-specific `python-pptx` edit script and record the change rather than claiming success. Direct `title`, `claim` and `bullets` replace the corresponding title/body content. New images are fitted inside their boxes without changing aspect ratio.
 
 ## Evidence, notes and output
 
