@@ -7,7 +7,6 @@ correctness or replace visual review of the rendered figure.
 from __future__ import annotations
 
 import argparse
-import copy
 import csv
 import hashlib
 import json
@@ -67,7 +66,7 @@ def finite_number(value: Any, path: str) -> float:
 
 
 def optional_number(value: Any, path: str) -> float:
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if value is None:
         return math.nan
     return finite_number(value, path)
 
@@ -220,193 +219,7 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def read_source_table(path: Path, requested_format: str, delimiter: str) -> tuple[list[str], list[tuple[int, dict[str, Any]]], str]:
-    """Read actual flat records without aggregation, inference or statistical fitting."""
-    require(requested_format in {"csv", "tsv", "json"}, "chart.table.format must be csv, tsv or json")
-    if requested_format == "json":
-        with path.open(encoding="utf-8-sig") as handle:
-            payload = json.load(handle)
-        require(isinstance(payload, list) and payload, "chart.table JSON must be a non-empty array of flat record objects")
-        require(all(isinstance(record, dict) for record in payload), "chart.table JSON records must be objects")
-        header: list[str] = []
-        for record in payload:
-            for key in record:
-                if key not in header:
-                    header.append(key)
-        records = [(index, record) for index, record in enumerate(payload, start=1)]
-        actual_delimiter = ""
-    else:
-        actual_delimiter = "\t" if requested_format == "tsv" else delimiter
-        require(isinstance(actual_delimiter, str) and len(actual_delimiter) == 1 and actual_delimiter not in {"\n", "\r"}, "chart.table.delimiter must be one non-newline character")
-        with path.open(encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle, delimiter=actual_delimiter, strict=True)
-            header = list(reader.fieldnames or [])
-            records = []
-            for index, record in enumerate(reader, start=1):
-                require(None not in record, f"chart.table record {index}: more values than header columns")
-                records.append((index, dict(record)))
-    require(header and all(isinstance(column, str) and column.strip() for column in header), "chart.table must have non-empty column names")
-    require(len(set(header)) == len(header), "chart.table column names must be unique")
-    require(records, "chart.table contains no data records")
-    return header, records, actual_delimiter
-
-
-def table_number(value: Any, path: str, missing_values: set[str]) -> float:
-    require(not isinstance(value, bool), f"{path}: booleans are not numeric measurements")
-    if value is None:
-        return math.nan
-    if isinstance(value, str) and value.strip() in missing_values:
-        return math.nan
-    try:
-        result = float(value)
-    except (TypeError, ValueError) as exc:
-        raise SpecError(f"{path}: expected a finite number or declared missing value, found {value!r}") from exc
-    require(math.isfinite(result), f"{path}: non-finite values require an explicit missing-value declaration")
-    return result
-
-
-def materialize_table(spec: dict[str, Any], spec_directory: Path) -> dict[str, Any]:
-    """Bind optional chart.table to actual source cells and ordinary chart series.
-
-    The normalized output embeds the selected values and exact source-cell locators.
-    It can therefore be rebuilt without the original data file. materialized=True
-    is generator-managed: a new analysis must start from the actual source table.
-    """
-    if not isinstance(spec, dict) or spec.get("kind") != "chart":
-        return spec
-    chart = spec.get("chart")
-    if not isinstance(chart, dict) or chart.get("table") is None:
-        return spec
-    raw_table = chart["table"]
-    require(isinstance(raw_table, dict), "chart.table must be an object")
-    if raw_table.get("materialized") is True:
-        return spec
-    chart_type = str(chart.get("type", ""))
-    require(chart_type in {"bar", "line", "scatter"}, "chart.table currently supports bar, line or scatter; use the existing matrix form for heatmaps")
-    require("x" not in chart, "chart.table reads x from its source column; do not also provide chart.x")
-    table = copy.deepcopy(raw_table)
-    table["source"] = anchor(table.get("source"), "chart.table.source")
-    raw_path = str(table.get("path", "")).strip()
-    require(bool(raw_path), "chart.table.path is required")
-    data_path = Path(raw_path).expanduser()
-    if not data_path.is_absolute():
-        data_path = spec_directory / data_path
-    data_path = data_path.resolve()
-    require(data_path.is_file(), f"chart.table source file not found: {data_path}")
-    suffix = data_path.suffix.lower()
-    inferred_format = {".csv": "csv", ".tsv": "tsv", ".tab": "tsv", ".json": "json"}.get(suffix, "csv")
-    requested_format = str(table.get("format", inferred_format)).strip().lower()
-    source_data_sha256 = sha256(data_path)
-    header, records, actual_delimiter = read_source_table(data_path, requested_format, str(table.get("delimiter", ",")))
-    require(source_data_sha256 == sha256(data_path), "chart.table changed while being read; retry from an unchanged work copy")
-    x_column = str(table.get("x_column", ""))
-    require(bool(x_column.strip()) and x_column in header, f"chart.table.x_column must name an actual source column; available columns: {header}")
-    x_kind = str(table.get("x_kind", "category" if chart_type == "bar" else "numeric")).strip()
-    require(x_kind in {"numeric", "category"}, "chart.table.x_kind must be numeric or category")
-    missing_value_list = table.get("missing_values", [""])
-    require(isinstance(missing_value_list, list) and all(isinstance(value, str) for value in missing_value_list), "chart.table.missing_values must be an array of strings")
-    missing_values = {value.strip() for value in missing_value_list}
-    series_list = chart.get("series")
-    require(isinstance(series_list, list) and series_list, "chart.table requires chart.series with y_column mappings")
-    generated_series: list[dict[str, Any]] = []
-    common_x: list[Any] | None = None
-    common_x_required = chart_type == "bar" or x_kind == "category"
-    table["path"] = raw_path
-    table["format"] = requested_format
-    table["delimiter"] = actual_delimiter
-    table["x_column"] = x_column
-    table["x_kind"] = x_kind
-    table["missing_values"] = missing_value_list
-    table["data_sha256"] = source_data_sha256
-    table["total_data_records"] = len(records)
-    table["series_map"] = []
-    table["materialized"] = True
-    for index, original_series in enumerate(series_list):
-        path = f"chart.series[{index}]"
-        require(isinstance(original_series, dict), f"{path}: expected object")
-        require(not any(key in original_series for key in ["x", "y", "yerr"]), f"{path}: table mode reads x/y/yerr from source columns; remove conflicting manual arrays")
-        y_column = str(original_series.get("y_column", ""))
-        require(bool(y_column.strip()) and y_column in header, f"{path}.y_column must name an actual source column; available columns: {header}")
-        yerr_column_value = original_series.get("yerr_column")
-        require(yerr_column_value is None or isinstance(yerr_column_value, str), f"{path}.yerr_column must be a column name or null")
-        yerr_column = yerr_column_value
-        require(yerr_column is None or yerr_column in header, f"{path}.yerr_column not found in table: {yerr_column}")
-        filters = original_series.get("filters", [])
-        require(isinstance(filters, list), f"{path}.filters must be an array")
-        normalized_filters = []
-        for filter_index, filter_value in enumerate(filters):
-            require(isinstance(filter_value, dict), f"{path}.filters[{filter_index}] must be an object")
-            column = str(filter_value.get("column", ""))
-            equals = filter_value.get("equals")
-            require(column in header, f"{path}.filters[{filter_index}].column not found: {column}")
-            require(isinstance(equals, str), f"{path}.filters[{filter_index}].equals must be an exact string")
-            normalized_filters.append({"column": column, "equals": equals})
-        selected = []
-        for record_number, record in records:
-            if all(("" if record.get(f["column"]) is None else str(record.get(f["column"]))) == f["equals"] for f in normalized_filters):
-                selected.append((record_number, record))
-        require(selected, f"{path}: filters selected no source records; no empty or imputed series is permitted")
-        x_values: list[Any] = []
-        for record_number, record in selected:
-            raw_x = record.get(x_column)
-            if x_kind == "numeric":
-                x = table_number(raw_x, f"{path}, record {record_number}, column {x_column}", set())
-                require(not math.isnan(x), f"{path}: numeric x is required at record {record_number}")
-            else:
-                require(raw_x is not None and str(raw_x).strip(), f"{path}: categorical x is required at record {record_number}")
-                require(not isinstance(raw_x, (dict, list)), f"{path}: categorical x must be a scalar at record {record_number}")
-                x = str(raw_x)
-            x_values.append(x)
-        if common_x is None:
-            common_x = x_values
-        elif common_x_required:
-            require(x_values == common_x, f"{path}: grouped bars and categorical series require identical x values; join/filter source records explicitly rather than inventing alignment")
-        y = [table_number(record.get(y_column), f"{path}, record {record_number}, column {y_column}", missing_values) for record_number, record in selected]
-        yerr = None if yerr_column is None else [table_number(record.get(yerr_column), f"{path}, record {record_number}, column {yerr_column}", missing_values) for record_number, record in selected]
-        if yerr is not None:
-            require(all(math.isnan(value) or value >= 0 for value in yerr), f"{path}.yerr_column: values must be nonnegative or declared missing")
-        generated = copy.deepcopy(original_series)
-        generated.pop("filters", None)
-        generated.pop("y_column", None)
-        generated.pop("yerr_column", None)
-        generated["name"] = str(generated.get("name", "")).strip() or y_column
-        generated["y"] = y
-        generated["yerr"] = yerr
-        if chart_type != "bar":
-            generated["x"] = x_values
-        generated["source"] = anchor(generated.get("source", table["source"]), f"{path}.source")
-        columns = [x_column, y_column] + ([yerr_column] if yerr_column is not None else [])
-        generated["point_sources"] = [{"file": raw_path, "locator": f"data_record={record_number}; columns={','.join(columns)}"} for record_number, _ in selected]
-        generated_series.append(generated)
-        missing_map: dict[str, Any] = {}
-        for label, column, values in [("y", y_column, y), ("yerr", yerr_column, yerr)]:
-            if column is None or values is None:
-                continue
-            missing_records = []
-            for (record_number, record), value in zip(selected, values):
-                if math.isnan(value):
-                    original = record.get(column)
-                    missing_records.append({"data_record": record_number, "raw_value": None if original is None else str(original)})
-            if missing_records:
-                missing_map[label] = {"column": column, "count": len(missing_records), "cells": missing_records}
-        table["series_map"].append({
-            "name": generated["name"], "y_column": y_column, "yerr_column": yerr_column,
-            "filters": normalized_filters, "selected_data_records": [record_number for record_number, _ in selected],
-            "missing_cells": missing_map,
-        })
-    chart = copy.deepcopy(chart)
-    chart["table"] = table
-    chart["series"] = generated_series
-    if chart_type == "bar":
-        chart["x"] = common_x
-    else:
-        chart.pop("x", None)
-    result = copy.deepcopy(spec)
-    result["chart"] = chart
-    return result
-
-
-def normalize_series(series: Any, index: int, chart_type: str, x_count: int | None, default_x: list[Any] | None = None) -> dict[str, Any]:
+def normalize_series(series: Any, index: int, chart_type: str, x_count: int | None) -> dict[str, Any]:
     path = f"chart.series[{index}]"
     require(isinstance(series, dict), f"{path}: expected object")
     name = str(series.get("name", "")).strip()
@@ -416,7 +229,7 @@ def normalize_series(series: Any, index: int, chart_type: str, x_count: int | No
     y = [optional_number(v, f"{path}.y[{j}]") for j, v in enumerate(y_values)]
     x_values = series.get("x")
     if x_values is None:
-        x = list(default_x) if default_x is not None else list(range(len(y)))
+        x = list(range(len(y)))
     else:
         require(isinstance(x_values, list) and len(x_values) == len(y), f"{path}.x: must match y length")
         x = [v if isinstance(v, str) else optional_number(v, f"{path}.x[{j}]") for j, v in enumerate(x_values)]
@@ -458,10 +271,6 @@ def normalize_chart(spec: dict[str, Any]) -> dict[str, Any]:
         "y_limits": chart.get("y_limits"),
         "source": anchor(chart.get("source"), "chart.source", required=False),
     }
-    if chart.get("table") is not None:
-        require(isinstance(chart["table"], dict), "chart.table must be an object")
-        normalized["table"] = copy.deepcopy(chart["table"])
-        normalized["table"]["source"] = anchor(chart["table"].get("source"), "chart.table.source")
     if chart_type == "heatmap":
         matrix = chart.get("matrix")
         require(isinstance(matrix, list) and matrix and all(isinstance(r, list) for r in matrix), "chart.matrix: 2D array required")
@@ -486,8 +295,7 @@ def normalize_chart(spec: dict[str, Any]) -> dict[str, Any]:
     if x_labels is not None:
         require(isinstance(x_labels, list) and x_labels, "chart.x: non-empty array required")
         normalized["x"] = [str(v) for v in x_labels]
-    default_x = x_labels if chart_type in {"line", "scatter"} else None
-    series = [normalize_series(s, i, chart_type, len(x_labels) if x_labels is not None else None, default_x) for i, s in enumerate(chart.get("series", []))]
+    series = [normalize_series(s, i, chart_type, len(x_labels) if x_labels is not None else None) for i, s in enumerate(chart.get("series", []))]
     require(series, "chart.series: at least one series required")
     if chart_type == "bar":
         require(x_labels is not None, "bar chart requires chart.x category labels")
@@ -557,25 +365,86 @@ def rectangle_boundary(node: dict[str, Any], toward: tuple[float, float], ellips
     return node["x"] + dx * scale, node["y"] + dy * scale
 
 
-def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
+def make_node_patch(node: dict[str, Any], group: bool = False) -> Any:
     x, y, w, h = node["x"], node["y"], node["w"], node["h"]
     common = {"facecolor": node["fill"], "edgecolor": node["stroke"], "linewidth": 1.2 if not group else 1.0, "zorder": 1 if group else 4}
     if node["shape"] == "ellipse":
-        patch = Ellipse((x, y), w, h, **common)
-    elif node["shape"] == "diamond":
+        return Ellipse((x, y), w, h, **common)
+    if node["shape"] == "diamond":
         from matplotlib.patches import Polygon
-        patch = Polygon([(x, y+h/2), (x+w/2, y), (x, y-h/2), (x-w/2, y)], closed=True, **common)
-    elif node["shape"] == "rounded":
-        patch = FancyBboxPatch((x-w/2, y-h/2), w, h, boxstyle="round,pad=0.008,rounding_size=0.015", **common)
-    else:
-        patch = Rectangle((x-w/2, y-h/2), w, h, **common)
+        return Polygon([(x, y+h/2), (x+w/2, y), (x, y-h/2), (x-w/2, y)], closed=True, **common)
+    if node["shape"] == "rounded":
+        return FancyBboxPatch((x-w/2, y-h/2), w, h, boxstyle="round,pad=0.008,rounding_size=0.015", **common)
+    return Rectangle((x-w/2, y-h/2), w, h, **common)
+
+
+def draw_node(ax: Any, node: dict[str, Any], group: bool = False) -> None:
+    patch = make_node_patch(node, group)
     patch.set_gid(("group-" if group else "node-") + node["id"])
     ax.add_patch(patch)
     if group:
-        text = ax.text(x - w/2 + 0.015, y - h/2 + 0.015, wrap_label(node["label"], node["wrap"]), ha="left", va="bottom", fontsize=min(node["font_size"], 9), color="#4B5563", zorder=5)
+        text = ax.text(node["x"] - node["w"]/2 + 0.015, node["y"] - node["h"]/2 + 0.015, wrap_label(node["label"], node["wrap"]), ha="left", va="bottom", fontsize=min(node["font_size"], 9), color="#4B5563", zorder=5)
     else:
-        text = ax.text(x, y, wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], color="#17202A", zorder=5)
+        text = ax.text(node["x"], node["y"], wrap_label(node["label"], node["wrap"]), ha="center", va="center", fontsize=node["font_size"], color="#17202A", zorder=5)
     text.set_gid(("group-label-" if group else "node-label-") + node["id"])
+
+
+def overlapping_bounds(source: dict[str, Any], target: dict[str, Any]) -> bool:
+    return abs(source["x"] - target["x"]) <= (source["w"] + target["w"]) / 2 and abs(source["y"] - target["y"]) <= (source["h"] + target["h"]) / 2
+
+
+def connector_display_vertices(arrow: Any) -> np.ndarray:
+    path = arrow.get_path()
+    vertices = np.asarray(path.vertices, dtype=float)
+    codes = list(path.codes) if path.codes is not None else [2] * len(vertices)
+    connector_end = next((index for index in range(1, len(codes)) if codes[index] == 1), len(codes))
+    return arrow.get_transform().transform(vertices[:connector_end])
+
+
+def terminal_geometry(edge: dict[str, Any], arrow: Any, start: tuple[float, float], end: tuple[float, float], warnings: list[str]) -> tuple[Any, np.ndarray, np.ndarray]:
+    transform = arrow.get_transform()
+    vertices = connector_display_vertices(arrow)
+    if len(vertices) >= 2:
+        end_display = vertices[-1]
+        tangent = end_display - vertices[-2]
+    else:
+        end_display = transform.transform(end)
+        tangent = np.zeros(2)
+    length = float(np.linalg.norm(tangent))
+    if length <= 1e-12:
+        fallback = transform.transform(np.asarray([start, end], dtype=float))
+        tangent = fallback[1] - fallback[0]
+        length = float(np.linalg.norm(tangent))
+        warnings.append(f"Edge '{edge['id']}' has degenerate terminal geometry; inspect overlapping nodes and curvature.")
+    if length <= 1e-12:
+        tangent = np.asarray([1.0, 0.0])
+        length = 1.0
+    return transform, end_display, tangent / length
+
+
+def add_arrowhead(fig: Any, ax: Any, edge: dict[str, Any], arrow: Any, start: tuple[float, float], end: tuple[float, float], warnings: list[str]) -> None:
+    from matplotlib.patches import Polygon
+    transform, tip, tangent = terminal_geometry(edge, arrow, start, end, warnings)
+    perpendicular = np.asarray([-tangent[1], tangent[0]])
+    scale = fig.dpi / 72.0
+    base = tip - tangent * 6.0 * scale
+    half_width = 3.0 * scale
+    head_display = np.asarray([base + perpendicular * half_width, tip, base - perpendicular * half_width])
+    head = Polygon(transform.inverted().transform(head_display), closed=True, facecolor=edge["color"], edgecolor=edge["color"], linewidth=edge["linewidth"], zorder=3)
+    head.set_gid("edge-arrowhead-" + edge["id"])
+    ax.add_patch(head)
+
+
+def add_inhibition_bar(fig: Any, ax: Any, edge: dict[str, Any], arrow: Any, start: tuple[float, float], end: tuple[float, float], warnings: list[str]) -> None:
+    transform, end_display, tangent = terminal_geometry(edge, arrow, start, end, warnings)
+    perpendicular = np.asarray([-tangent[1], tangent[0]])
+    half_length_px = 7.0 * fig.dpi / 72.0
+    inverse = transform.inverted()
+    plus = inverse.transform(end_display + perpendicular * half_length_px)
+    minus = inverse.transform(end_display - perpendicular * half_length_px)
+    bar = Line2D([minus[0], plus[0]], [minus[1], plus[1]], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=4.5)
+    bar.set_gid("edge-inhibition-bar-" + edge["id"])
+    ax.add_line(bar)
 
 
 def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, list[str]]:
@@ -584,28 +453,38 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     for group in spec["groups"]:
         draw_node(ax, group, group=True)
     node_by_id = {n["id"]: n for n in spec["nodes"]}
+    arrow_records: list[tuple[dict[str, Any], Any, tuple[float, float], tuple[float, float], bool]] = []
     for edge in spec["edges"]:
         source = node_by_id[edge["from"]]
         target = node_by_id[edge["to"]]
         start = rectangle_boundary(source, (target["x"], target["y"]), source["shape"] == "ellipse")
         end = rectangle_boundary(target, (source["x"], source["y"]), target["shape"] == "ellipse")
         linestyle, arrowstyle, _ = EDGE_STYLES[edge["kind"]]
-        if source["id"] == target["id"]:
+        self_edge = source["id"] == target["id"]
+        if self_edge:
             start = (source["x"] + source["w"] * 0.3, source["y"] + source["h"] * 0.5)
             end = (source["x"] - source["w"] * 0.3, source["y"] + source["h"] * 0.5)
-        if edge["kind"] in {"inhibition", "binding"}:
-            arrow = FancyArrowPatch(start, end, arrowstyle="-", linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
+        pos_a, pos_b = start, end
+        patch_a = patch_b = None
+        shape_clipped = not self_edge and not overlapping_bounds(source, target)
+        if shape_clipped:
+            patch_a = make_node_patch(source)
+            patch_b = make_node_patch(target)
+            patch_a.set_transform(ax.transData)
+            patch_b.set_transform(ax.transData)
+            pos_a = (source["x"], source["y"])
+            pos_b = (target["x"], target["y"])
+        terminal_without_head = edge["kind"] in {"inhibition", "binding"}
+        plain_connector = terminal_without_head or shape_clipped
+        shrink = 0.0 if plain_connector else 2.0
+        common = {"patchA": patch_a, "patchB": patch_b, "shrinkA": shrink, "shrinkB": shrink, "linestyle": linestyle, "linewidth": edge["linewidth"], "color": edge["color"], "connectionstyle": f"arc3,rad={edge['rad']}", "zorder": 2}
+        if plain_connector:
+            arrow = FancyArrowPatch(pos_a, pos_b, arrowstyle="-", **common)
         else:
-            arrow = FancyArrowPatch(start, end, arrowstyle=arrowstyle, mutation_scale=14, linestyle=linestyle, linewidth=edge["linewidth"], color=edge["color"], connectionstyle=f"arc3,rad={edge['rad']}", zorder=2)
+            arrow = FancyArrowPatch(pos_a, pos_b, arrowstyle=arrowstyle, mutation_scale=14, **common)
         arrow.set_gid("edge-" + edge["id"])
         ax.add_patch(arrow)
-        if edge["kind"] == "inhibition":
-            dx, dy = end[0] - start[0], end[1] - start[1]
-            length = math.hypot(dx, dy) or 1
-            px, py = -dy / length * 0.009, dx / length * 0.009
-            bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=3)
-            bar.set_gid("edge-inhibition-bar-" + edge["id"])
-            ax.add_line(bar)
+        arrow_records.append((edge, arrow, start, end, shape_clipped))
         if edge["label"]:
             label = ax.text((start[0]+end[0])/2 + edge["label_dx"], (start[1]+end[1])/2 + edge["label_dy"], edge["label"], ha="center", va="bottom", fontsize=8.5, color=edge["color"], zorder=6, bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 0.5})
             label.set_gid("edge-label-" + edge["id"])
@@ -628,6 +507,14 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
     if spec["notes"]:
         note = ax.text(0.01, 0.01, spec["notes"], ha="left", va="bottom", fontsize=7.5, color="#4B5563")
         note.set_gid("figure-notes")
+    custom_heads = [record for record in arrow_records if record[4] and record[0]["kind"] not in {"inhibition", "binding"}]
+    inhibitions = [record for record in arrow_records if record[0]["kind"] == "inhibition"]
+    if custom_heads or inhibitions:
+        fig.canvas.draw()
+        for edge, arrow, start, end, _ in custom_heads:
+            add_arrowhead(fig, ax, edge, arrow, start, end, warnings)
+        for edge, arrow, start, end, _ in inhibitions:
+            add_inhibition_bar(fig, ax, edge, arrow, start, end, warnings)
     rows = []
     for group in spec["groups"]:
         file_value, locator, quote = anchor_text(group["source"])
@@ -697,9 +584,9 @@ def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, li
             for j, value in enumerate(series["y"]):
                 source = series["point_sources"][j] if series.get("point_sources") else series["source"]
                 sf, sl, sq = anchor_text(source)
-                x_value = categories[j] if chart_type == "bar" and categories and j < len(categories) else series["x"][j]
+                x_value = categories[j] if categories and j < len(categories) else series["x"][j]
                 rows.append({"element_id": f"series-{i}-point-{j}", "element_type": chart_type, "label": series["name"], "source_file": sf, "source_locator": sl, "source_quote": sq, "series": series["name"], "data_index": j, "x": x_value, "y": "" if math.isnan(value) else value})
-        if chart_type == "bar" and categories:
+        if categories:
             ax.set_xticks(x_positions, categories, rotation=35 if max(map(len, categories), default=0) > 8 else 0, ha="right" if max(map(len, categories), default=0) > 8 else "center")
         elif chart_type in {"line", "scatter"} and series_list and not all(isinstance(v, (int, float)) for v in series_list[0]["x"]):
             ax.set_xticks(range(len(series_list[0]["x"])), [str(v) for v in series_list[0]["x"]])
@@ -728,7 +615,7 @@ def write_rows(path: Path, rows: list[dict[str, Any]]) -> None:
 def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
     with spec_path.open(encoding="utf-8") as handle:
         raw = json.load(handle)
-    spec = normalize_spec(materialize_table(raw, spec_path.parent))
+    spec = normalize_spec(raw)
     out_dir.mkdir(parents=True, exist_ok=True)
     normalized_path = out_dir / "figure_spec.normalized.json"
     normalized_path.write_text(json.dumps(json_safe(spec), ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -767,8 +654,6 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
         "outputs": {p.name: {"bytes": p.stat().st_size, "sha256": sha256(p)} for p in outputs},
         "technical_scope": "Structural validation and file export only; scientific semantics and rendered visual quality require separate agent review.",
     }
-    if spec["kind"] == "chart" and spec["chart"].get("table") is not None:
-        report["source_table"] = json_safe(spec["chart"]["table"])
     report_path = out_dir / "technical_report.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report
@@ -823,14 +708,14 @@ def main() -> int:
             report = build(args.spec, args.out)
         elif args.command == "validate":
             with args.spec.open(encoding="utf-8") as handle:
-                spec = normalize_spec(materialize_table(json.load(handle), args.spec.parent))
+                spec = normalize_spec(json.load(handle))
             report = {"status": "valid", "kind": spec["kind"], "case_id": spec["case_id"]}
         else:
             require(72 <= args.dpi <= 1200, "dpi must be between 72 and 1200")
             report = render_svg(args.svg, args.out, args.dpi)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
-    except (SpecError, json.JSONDecodeError, csv.Error, UnicodeError, OSError) as exc:
+    except (SpecError, json.JSONDecodeError, OSError) as exc:
         print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 
