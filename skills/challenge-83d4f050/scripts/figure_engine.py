@@ -279,6 +279,10 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
     legend_edge_kinds = {item["kind"] for item in legend if item["kind"] != "node"}
     missing_legend = sorted(used_edge_kinds - legend_edge_kinds)
     require(not missing_legend, "legend missing relation kind(s): " + ", ".join(missing_legend))
+    unused_legend = sorted(legend_edge_kinds - used_edge_kinds)
+    require(not unused_legend,
+            "legend declares relation kind(s) that no drawn edge uses; remove them or draw the relation: "
+            + ", ".join(unused_legend))
     result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
     return result
 
@@ -391,35 +395,6 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def source_material_records(spec: dict[str, Any], spec_path: Path) -> list[dict[str, Any]]:
-    """Hash cited materials when accessible without inventing unavailable evidence."""
-    filenames: set[str] = set()
-
-    def collect(value: Any) -> None:
-        if isinstance(value, dict):
-            if isinstance(value.get("file"), str) and "locator" in value:
-                filename = value["file"].strip()
-                if filename:
-                    filenames.add(filename)
-            for child in value.values():
-                collect(child)
-        elif isinstance(value, list):
-            for child in value:
-                collect(child)
-
-    collect(spec)
-    records = []
-    for filename in sorted(filenames):
-        referenced = Path(filename).expanduser()
-        candidates = [referenced] if referenced.is_absolute() else [spec_path.parent / referenced, Path.cwd() / referenced]
-        existing = next((path for path in candidates if path.is_file()), None)
-        record: dict[str, Any] = {"file": filename, "available": existing is not None}
-        if existing is not None:
-            record.update({"bytes": existing.stat().st_size, "sha256": sha256(existing)})
-        records.append(record)
-    return records
 
 
 def setup_figure(spec: dict[str, Any]) -> tuple[Any, Any, str, list[str]]:
@@ -651,9 +626,6 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
         raw = json.load(handle)
     spec = normalize_spec(raw)
     out_dir.mkdir(parents=True, exist_ok=True)
-    source_spec_path = out_dir / "source_spec.json"
-    if spec_path.resolve() != source_spec_path.resolve():
-        source_spec_path.write_bytes(spec_path.read_bytes())
     normalized_path = out_dir / "figure_spec.normalized.json"
     normalized_path.write_text(json.dumps(json_safe(spec), ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     with warnings_module.catch_warnings(record=True) as caught:
@@ -677,14 +649,12 @@ def build(spec_path: Path, out_dir: Path) -> dict[str, Any]:
     from PIL import Image
     with Image.open(png_path) as image:
         pixel_size = list(image.size)
-    outputs = [svg_path, pdf_path, png_path, normalized_path, map_path, source_spec_path]
+    outputs = [svg_path, pdf_path, png_path, normalized_path, map_path]
     report = {
         "schema_version": "scientific-figure-technical-report/v1",
         "status": "exported",
         "kind": spec["kind"],
         "case_id": spec["case_id"],
-        "input_spec": {"file": spec_path.name, "bytes": spec_path.stat().st_size, "sha256": sha256(spec_path)},
-        "source_materials": source_material_records(spec, spec_path),
         "font_family": family,
         "png_pixels": pixel_size,
         "requested_dpi": spec["canvas"]["dpi"],
