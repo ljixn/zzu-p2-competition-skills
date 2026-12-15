@@ -1,0 +1,20 @@
+{
+  "schema_version": "scientific-figure-proof/v1",
+  "status": "passed",
+  "source_count": 2,
+  "record_count": 2,
+  "sources": [
+    {
+      "path": "E:\\玻尔高校挑战赛\\玻尔第二期\\zzu-p2-highest-baseline-handoff-20261214\\work\\graphical-abstract-7030fff2\\candidate\\examples\\synthetic_material.md",
+      "sha256": "97de9ddbaa385c5ecfe643eada37f4741abd19302c0be99d075cea7858a920a4",
+      "type": "text"
+    },
+    {
+      "path": "E:\\玻尔高校挑战赛\\玻尔第二期\\zzu-p2-highest-baseline-handoff-20261214\\work\\graphical-abstract-7030fff2\\candidate\\examples\\synthetic_results.csv",
+      "sha256": "41b0e8183d99eb04c6139b8c0b68c00999b84dd2a6e0d9b1a087a5b7ce96feb5",
+      "type": "csv"
+    }
+  ],
+  "findings": [],
+  "scope": "Deterministic file, quote, row, and column checks. Scientific meaning and visual quality require separate review."
+}

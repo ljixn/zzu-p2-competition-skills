@@ -1,0 +1,32 @@
+{
+  "schema_version": "scientific-figure-proof/v1",
+  "status": "needs_review",
+  "source_count": 2,
+  "record_count": 2,
+  "sources": [
+    {
+      "path": "E:\\玻尔高校挑战赛\\玻尔第二期\\zzu-p2-highest-baseline-handoff-20261214\\work\\graphical-abstract-7030fff2\\candidate\\examples\\synthetic_material.md",
+      "sha256": "97de9ddbaa385c5ecfe643eada37f4741abd19302c0be99d075cea7858a920a4",
+      "type": "text"
+    },
+    {
+      "path": "E:\\玻尔高校挑战赛\\玻尔第二期\\zzu-p2-highest-baseline-handoff-20261214\\work\\graphical-abstract-7030fff2\\candidate\\examples\\synthetic_results.csv",
+      "sha256": "acea6f20d84ef23cd0fe532d82780439a67886e5b7d68445098eb775ecd4dd6b",
+      "type": "csv"
+    }
+  ],
+  "findings": [
+    {
+      "element_id": "panel-result-series-0",
+      "element_type": "series",
+      "label": "Synthetic response",
+      "source_path": "E:\\玻尔高校挑战赛\\玻尔第二期\\zzu-p2-highest-baseline-handoff-20261214\\work\\graphical-abstract-7030fff2\\candidate\\examples\\synthetic_results.csv",
+      "source_locator": "rows 2-3; columns condition, response, SE",
+      "source_quote": "",
+      "level": "warning",
+      "check": "source_locator",
+      "result": "not_found"
+    }
+  ],
+  "scope": "Deterministic file, quote, row, and column checks. Scientific meaning and visual quality require separate review."
+}

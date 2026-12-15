@@ -1,0 +1,274 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:svg xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:ns0="http://www.w3.org/2000/svg" xmlns:ns2="http://creativecommons.org/ns#" xmlns:ns4="http://www.w3.org/1999/xlink" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" width="864pt" height="504pt" viewBox="0 0 864 504" version="1.1">
+ <ns0:metadata>
+  <rdf:RDF>
+   <ns2:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage" />
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <ns2:Agent>
+      <dc:title>Matplotlib v3.10.8, https://matplotlib.org/</dc:title>
+     </ns2:Agent>
+    </dc:creator>
+   </ns2:Work>
+  </rdf:RDF>
+ </ns0:metadata>
+ <ns0:defs>
+  <ns0:style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</ns0:style>
+ </ns0:defs>
+ <ns0:g id="figure_1">
+  <ns0:g id="patch_1">
+   <ns0:path d="M 0 504  L 864 504  L 864 0  L 0 0  z " style="fill: #ffffff" />
+  </ns0:g>
+  <ns0:g id="axes_1">
+   <ns0:g id="edge-8-question-question-object">
+    <ns0:path d="M 206.597746 154.224  Q 224.080223 154.224 239.773846 154.224  " clip-path="url(#pcb332b9f73)" style="fill: none; stroke: #1f2933; stroke-width: 1.6; stroke-linecap: round" />
+    <ns0:path d="M 234.173846 151.424  L 239.773846 154.224  L 234.173846 157.024  z " clip-path="url(#pcb332b9f73)" style="fill: #1f2933; stroke: #1f2933; stroke-width: 1.6; stroke-linecap: round" />
+   </ns0:g>
+   <ns0:g id="panel-title-question">
+    <ns0:text style="font-weight: 700; font-size: 11px; font-family: 'Microsoft YaHei'; text-anchor: start; fill: #111827" x="34.56" y="68.276187" transform="rotate(-0 34.56 68.276187)">A  Research question and object</ns0:text>
+   </ns0:g>
+   <ns0:g id="node-8-question-gap">
+    <ns0:path d="M 58.29408 176.6016  L 202.11552 176.6016  Q 207.42912 176.6016 207.42912 174.3336  L 207.42912 134.1144  Q 207.42912 131.8464 202.11552 131.8464  L 58.29408 131.8464  Q 52.98048 131.8464 52.98048 134.1144  L 52.98048 174.3336  Q 52.98048 176.6016 58.29408 176.6016  z " clip-path="url(#pcb332b9f73)" style="fill: #eaf2f8; stroke: #1f2933; stroke-width: 1.2; stroke-linejoin: miter" />
+   </ns0:g>
+   <ns0:g id="node-8-question-object">
+    <ns0:path d="M 246.04128 176.6016  L 361.52352 176.6016  Q 366.83712 176.6016 366.83712 174.3336  L 366.83712 134.1144  Q 366.83712 131.8464 361.52352 131.8464  L 246.04128 131.8464  Q 240.72768 131.8464 240.72768 134.1144  L 240.72768 174.3336  Q 240.72768 176.6016 246.04128 176.6016  z " clip-path="url(#pcb332b9f73)" style="fill: #f3eaf4; stroke: #1f2933; stroke-width: 1.2; stroke-linejoin: miter" />
+   </ns0:g>
+   <ns0:g id="node-label-8-question-gap">
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(93.495425 150.938687)">Source-defined</ns0:text>
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(87.821206 163.017125)">research question</ns0:text>
+   </ns0:g>
+   <ns0:g id="node-label-8-question-object">Amended object<ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; text-anchor: middle; fill: #17202a" x="303.7824" y="156.949" transform="rotate(-0 303.7824 156.949)">Study object</ns0:text>
+   </ns0:g>
+  </ns0:g>
+  <ns0:g id="axes_2">
+   <ns0:g id="edge-6-method-input-assay">
+    <ns0:path d="M 579.932578 154.224  Q 592.099257 154.224 602.477081 154.224  " clip-path="url(#p8debc99bd1)" style="fill: none; stroke: #1f2933; stroke-width: 1.6; stroke-linecap: round" />
+    <ns0:path d="M 596.877081 151.424  L 602.477081 154.224  L 596.877081 157.024  z " clip-path="url(#p8debc99bd1)" style="fill: #1f2933; stroke: #1f2933; stroke-width: 1.6; stroke-linecap: round" />
+   </ns0:g>
+   <ns0:g id="edge-6-method-assay-readout">
+    <ns0:path d="M 700.374178 154.224  Q 712.540857 154.224 722.918681 154.224  " clip-path="url(#p8debc99bd1)" style="fill: none; stroke: #1f2933; stroke-width: 1.6; stroke-linecap: round" />
+    <ns0:path d="M 717.318681 151.424  L 722.918681 154.224  L 717.318681 157.024  z " clip-path="url(#p8debc99bd1)" style="fill: #1f2933; stroke: #1f2933; stroke-width: 1.6; stroke-linecap: round" />
+   </ns0:g>
+   <ns0:g id="panel-title-method">
+    <ns0:text style="font-weight: 700; font-size: 11px; font-family: 'Microsoft YaHei'; text-anchor: start; fill: #111827" x="475.2" y="68.329469" transform="rotate(-0 475.2 68.329469)">B  Method route</ns0:text>
+   </ns0:g>
+   <ns0:g id="node-6-method-input">
+    <ns0:path d="M 488.30688 176.6016  L 575.44992 176.6016  Q 580.76352 176.6016 580.76352 174.3336  L 580.76352 134.1144  Q 580.76352 131.8464 575.44992 131.8464  L 488.30688 131.8464  Q 482.99328 131.8464 482.99328 134.1144  L 482.99328 174.3336  Q 482.99328 176.6016 488.30688 176.6016  z " clip-path="url(#p8debc99bd1)" style="fill: #eaf2f8; stroke: #1f2933; stroke-width: 1.2; stroke-linejoin: miter" />
+   </ns0:g>
+   <ns0:g id="node-6-method-assay">
+    <ns0:path d="M 608.74848 176.6016  L 695.89152 176.6016  Q 701.20512 176.6016 701.20512 174.3336  L 701.20512 134.1144  Q 701.20512 131.8464 695.89152 131.8464  L 608.74848 131.8464  Q 603.43488 131.8464 603.43488 134.1144  L 603.43488 174.3336  Q 603.43488 176.6016 608.74848 176.6016  z " clip-path="url(#p8debc99bd1)" style="fill: #eaf2f8; stroke: #1f2933; stroke-width: 1.2; stroke-linejoin: miter" />
+   </ns0:g>
+   <ns0:g id="node-6-method-readout">
+    <ns0:path d="M 729.19008 176.6016  L 816.33312 176.6016  Q 821.64672 176.6016 821.64672 174.3336  L 821.64672 134.1144  Q 821.64672 131.8464 816.33312 131.8464  L 729.19008 131.8464  Q 723.87648 131.8464 723.87648 134.1144  L 723.87648 174.3336  Q 723.87648 176.6016 729.19008 176.6016  z " clip-path="url(#p8debc99bd1)" style="fill: #eaf2f8; stroke: #1f2933; stroke-width: 1.2; stroke-linejoin: miter" />
+   </ns0:g>
+   <ns0:g id="node-label-6-method-input">
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(515.547931 150.938687)">Source</ns0:text>
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(512.439338 163.017125)">material</ns0:text>
+   </ns0:g>
+   <ns0:g id="node-label-6-method-assay">
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(626.711406 150.909781)">Method or</ns0:text>
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(639.515312 162.988219)">assay</ns0:text>
+   </ns0:g>
+   <ns0:g id="node-label-6-method-readout">
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(749.003787 150.938687)">Measured</ns0:text>
+    <ns0:text style="font-size: 10px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(753.9991 163.017125)">readout</ns0:text>
+   </ns0:g>
+  </ns0:g>
+  <ns0:g id="axes_3">
+   <ns0:g id="patch_2">
+    <ns0:path d="M 51.84 423.36  L 501.12 423.36  L 501.12 277.2  L 51.84 277.2  z " style="fill: #ffffff" />
+   </ns0:g>
+   <ns0:g id="matplotlib.axis_1">
+    <ns0:g id="xtick_1">
+     <ns0:g id="line2d_1">
+      <ns0:defs>
+       <ns0:path id="mdb7e3d3f87" d="M 0 0  L 0 3.5  " style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:defs>
+      <ns0:g>
+       <ns0:use ns4:href="#mdb7e3d3f87" x="158.842798" y="423.36" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_1">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'" transform="translate(134.350121 451.949708) rotate(-35)">Control</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="xtick_2">
+     <ns0:g id="line2d_2">
+      <ns0:g>
+       <ns0:use ns4:href="#mdb7e3d3f87" x="394.117202" y="423.36" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_2">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'" transform="translate(361.30194 457.777244) rotate(-35)">Treatment</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="text_3">
+     <ns0:text style="font-size: 9px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="276.48" y="470.600708" transform="rotate(-0 276.48 470.600708)">Synthetic condition</ns0:text>
+    </ns0:g>
+   </ns0:g>
+   <ns0:g id="matplotlib.axis_2">
+    <ns0:g id="ytick_1">
+     <ns0:g id="line2d_3">
+      <ns0:path d="M 51.84 423.36  L 501.12 423.36  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #d1d5db; stroke-opacity: 0.65; stroke-width: 0.6; stroke-linecap: square" />
+     </ns0:g>
+     <ns0:g id="line2d_4">
+      <ns0:defs>
+       <ns0:path id="m8d7de9882d" d="M 0 0  L -3.5 0  " style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:defs>
+      <ns0:g>
+       <ns0:use ns4:href="#m8d7de9882d" x="51.84" y="423.36" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_4">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: end" x="44.84" y="426.5575" transform="rotate(-0 44.84 426.5575)">0.0</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="ytick_2">
+     <ns0:g id="line2d_5">
+      <ns0:path d="M 51.84 399  L 501.12 399  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #d1d5db; stroke-opacity: 0.65; stroke-width: 0.6; stroke-linecap: square" />
+     </ns0:g>
+     <ns0:g id="line2d_6">
+      <ns0:g>
+       <ns0:use ns4:href="#m8d7de9882d" x="51.84" y="399" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_5">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: end" x="44.84" y="402.1975" transform="rotate(-0 44.84 402.1975)">0.5</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="ytick_3">
+     <ns0:g id="line2d_7">
+      <ns0:path d="M 51.84 374.64  L 501.12 374.64  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #d1d5db; stroke-opacity: 0.65; stroke-width: 0.6; stroke-linecap: square" />
+     </ns0:g>
+     <ns0:g id="line2d_8">
+      <ns0:g>
+       <ns0:use ns4:href="#m8d7de9882d" x="51.84" y="374.64" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_6">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: end" x="44.84" y="377.8375" transform="rotate(-0 44.84 377.8375)">1.0</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="ytick_4">
+     <ns0:g id="line2d_9">
+      <ns0:path d="M 51.84 350.28  L 501.12 350.28  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #d1d5db; stroke-opacity: 0.65; stroke-width: 0.6; stroke-linecap: square" />
+     </ns0:g>
+     <ns0:g id="line2d_10">
+      <ns0:g>
+       <ns0:use ns4:href="#m8d7de9882d" x="51.84" y="350.28" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_7">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: end" x="44.84" y="353.4775" transform="rotate(-0 44.84 353.4775)">1.5</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="ytick_5">
+     <ns0:g id="line2d_11">
+      <ns0:path d="M 51.84 325.92  L 501.12 325.92  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #d1d5db; stroke-opacity: 0.65; stroke-width: 0.6; stroke-linecap: square" />
+     </ns0:g>
+     <ns0:g id="line2d_12">
+      <ns0:g>
+       <ns0:use ns4:href="#m8d7de9882d" x="51.84" y="325.92" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_8">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: end" x="44.84" y="329.1175" transform="rotate(-0 44.84 329.1175)">2.0</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="ytick_6">
+     <ns0:g id="line2d_13">
+      <ns0:path d="M 51.84 301.56  L 501.12 301.56  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #d1d5db; stroke-opacity: 0.65; stroke-width: 0.6; stroke-linecap: square" />
+     </ns0:g>
+     <ns0:g id="line2d_14">
+      <ns0:g>
+       <ns0:use ns4:href="#m8d7de9882d" x="51.84" y="301.56" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_9">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: end" x="44.84" y="304.7575" transform="rotate(-0 44.84 304.7575)">2.5</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="ytick_7">
+     <ns0:g id="line2d_15">
+      <ns0:path d="M 51.84 277.2  L 501.12 277.2  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #d1d5db; stroke-opacity: 0.65; stroke-width: 0.6; stroke-linecap: square" />
+     </ns0:g>
+     <ns0:g id="line2d_16">
+      <ns0:g>
+       <ns0:use ns4:href="#m8d7de9882d" x="51.84" y="277.2" style="stroke: #000000; stroke-width: 0.8" />
+      </ns0:g>
+     </ns0:g>
+     <ns0:g id="text_10">
+      <ns0:text style="font-size: 8px; font-family: 'Microsoft YaHei'; text-anchor: end" x="44.84" y="280.3975" transform="rotate(-0 44.84 280.3975)">3.0</ns0:text>
+     </ns0:g>
+    </ns0:g>
+    <ns0:g id="text_11">
+     <ns0:text style="font-size: 9px; font-family: 'Microsoft YaHei'; text-anchor: middle" x="27.293906" y="350.28" transform="rotate(-90 27.293906 350.28)">Response (a.u.)</ns0:text>
+    </ns0:g>
+   </ns0:g>
+   <ns0:g id="series-6-result-0-point-0">
+    <ns0:path d="M 72.261818 423.36  L 245.423779 423.36  L 245.423779 364.896  L 72.261818 364.896  z " clip-path="url(#p71c76d8915)" style="fill: #0072b2; opacity: 0.9" />
+   </ns0:g>
+   <ns0:g id="series-6-result-0-point-1">
+    <ns0:path d="M 307.536221 423.36  L 480.698182 423.36  L 480.698182 306.432  L 307.536221 306.432  z " clip-path="url(#p71c76d8915)" style="fill: #0072b2; opacity: 0.9" />
+   </ns0:g>
+   <ns0:g id="LineCollection_1">
+    <ns0:path d="M 158.842798 369.768  L 158.842798 360.024  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #000000; stroke-width: 1.5" />
+    <ns0:path d="M 394.117202 316.176  L 394.117202 296.688  " clip-path="url(#p71c76d8915)" style="fill: none; stroke: #000000; stroke-width: 1.5" />
+   </ns0:g>
+   <ns0:g id="line2d_17">
+    <ns0:defs>
+     <ns0:path id="m48ccb46f3d" d="M 3 0  L -3 -0  " style="stroke: #000000" />
+    </ns0:defs>
+    <ns0:g clip-path="url(#p71c76d8915)">
+     <ns0:use ns4:href="#m48ccb46f3d" x="158.842798" y="369.768" style="fill: #1f77b4; stroke: #000000" />
+     <ns0:use ns4:href="#m48ccb46f3d" x="394.117202" y="316.176" style="fill: #1f77b4; stroke: #000000" />
+    </ns0:g>
+   </ns0:g>
+   <ns0:g id="line2d_18">
+    <ns0:g clip-path="url(#p71c76d8915)">
+     <ns0:use ns4:href="#m48ccb46f3d" x="158.842798" y="360.024" style="fill: #1f77b4; stroke: #000000" />
+     <ns0:use ns4:href="#m48ccb46f3d" x="394.117202" y="296.688" style="fill: #1f77b4; stroke: #000000" />
+    </ns0:g>
+   </ns0:g>
+   <ns0:g id="patch_3">
+    <ns0:path d="M 51.84 423.36  L 51.84 277.2  " style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square" />
+   </ns0:g>
+   <ns0:g id="patch_4">
+    <ns0:path d="M 51.84 423.36  L 501.12 423.36  " style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square" />
+   </ns0:g>
+   <ns0:g id="panel-title-result">
+    <ns0:text style="font-weight: 700; font-size: 11px; font-family: 'Microsoft YaHei'; text-anchor: start" x="51.84" y="267.2" transform="rotate(-0 51.84 267.2)">C  Core result encoded from source data</ns0:text>
+   </ns0:g>
+  </ns0:g>
+  <ns0:g id="axes_4">
+   <ns0:g id="panel-title-conclusion">
+    <ns0:text style="font-weight: 700; font-size: 11px; font-family: 'Microsoft YaHei'; text-anchor: start; fill: #111827" x="570.24" y="279.502588" transform="rotate(-0 570.24 279.502588)">D  Scope-preserving conclusion</ns0:text>
+   </ns0:g>
+   <ns0:g id="panel-text-conclusion">
+    <ns0:text style="font-size: 11px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(575.2512 307.844431)">In this synthetic interface</ns0:text>
+    <ns0:text style="font-size: 11px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(575.2512 322.513275)">example, the treatment group has a</ns0:text>
+    <ns0:text style="font-size: 11px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(575.2512 337.182119)">higher response under the stated</ns0:text>
+    <ns0:text style="font-size: 11px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(575.2512 351.850962)">conditions; no biological or</ns0:text>
+    <ns0:text style="font-size: 11px; font-family: 'Microsoft YaHei'; fill: #17202a" transform="translate(575.2512 366.519806)">clinical inference is made.</ns0:text>
+   </ns0:g>
+  </ns0:g>
+  <ns0:g id="figure-title">
+   <ns0:text style="font-weight: 700; font-size: 16px; font-family: 'Microsoft YaHei'; text-anchor: middle; fill: #111827" x="432" y="20.5525" transform="rotate(-0 432 20.5525)">SYNTHETIC Graphical Abstract — interface example only</ns0:text>
+  </ns0:g>
+  <ns0:g id="figure-notes">
+   <ns0:text style="font-size: 7.5px; font-family: 'Microsoft YaHei'; text-anchor: start; fill: #4b5563" x="8.64" y="496.044188" transform="rotate(-0 8.64 496.044188)">SYNTHETIC EXAMPLE ONLY — values, labels and source locators demonstrate the interface; they are not formal-case data.</ns0:text>
+  </ns0:g>
+ </ns0:g>
+ <ns0:defs>
+  <ns0:clipPath id="pcb332b9f73">
+   <ns0:rect x="34.56" y="75.6" width="354.24" height="151.2" />
+  </ns0:clipPath>
+  <ns0:clipPath id="p8debc99bd1">
+   <ns0:rect x="475.2" y="75.6" width="354.24" height="151.2" />
+  </ns0:clipPath>
+  <ns0:clipPath id="p71c76d8915">
+   <ns0:rect x="51.84" y="277.2" width="449.28" height="146.16" />
+  </ns0:clipPath>
+ </ns0:defs>
+</ns0:svg>

@@ -1,0 +1,13 @@
+element_id,element_type,label,source_file,source_locator,source_quote,series,data_index,x,y,panel_id,panel_role,reading_index
+node-8-question-gap,node,"Source-defined
+research question",synthetic_material.md,synthetic question,SYNTHETIC EXAMPLE,,,,,question,question,1
+node-8-question-object,node,Study object,synthetic_material.md,synthetic study object,SYNTHETIC EXAMPLE,,,,,question,question,1
+edge-8-question-question-object,flow,gap→object,,,,,,,,question,question,1
+node-6-method-input,node,Source material,synthetic_material.md,"synthetic methods, step 1",,,,,,method,method,2
+node-6-method-assay,node,Method or assay,synthetic_material.md,"synthetic methods, step 2",,,,,,method,method,2
+node-6-method-readout,node,Measured readout,synthetic_material.md,"synthetic methods, step 3",,,,,,method,method,2
+edge-6-method-input-assay,flow,input→assay,synthetic_material.md,"synthetic methods, steps 1–2",,,,,,method,method,2
+edge-6-method-assay-readout,flow,assay→readout,synthetic_material.md,"synthetic methods, steps 2–3",,,,,,method,method,2
+series-6-result-0-point-0,bar,Synthetic response,synthetic_results.csv,"rows 2–3; columns condition, response, SE",,Synthetic response,0,Control,1.2,result,result,3
+series-6-result-0-point-1,bar,Synthetic response,synthetic_results.csv,"rows 2–3; columns condition, response, SE",,Synthetic response,1,Treatment,2.4,result,result,3
+panel-text-conclusion,scoped_text,Scope-preserving conclusion,synthetic_material.md,synthetic conclusion,Higher response under the stated synthetic conditions; no biological or clinical inference.,,,,,conclusion,conclusion,4

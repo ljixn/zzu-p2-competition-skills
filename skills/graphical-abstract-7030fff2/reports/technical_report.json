@@ -1,0 +1,76 @@
+{
+  "schema_version": "scientific-figure-technical-report/v1",
+  "status": "exported",
+  "kind": "graphical_abstract",
+  "case_id": "synthetic-example-not-a-formal-case",
+  "font_family": "Microsoft YaHei",
+  "png_pixels": [
+    3600,
+    2100
+  ],
+  "requested_dpi": 300,
+  "element_count": 11,
+  "warnings": [],
+  "outputs": {
+    "figure.svg": {
+      "bytes": 16900,
+      "sha256": "1785a5d166ec869444f6fd2bbf0cf70e785d3ce1665bcc827c501e250c3a31c7"
+    },
+    "figure.pdf": {
+      "bytes": 26562,
+      "sha256": "d193f5f1718fec386a37ce369d4642f51102427d79ba98abb34439a62f32830b"
+    },
+    "figure.png": {
+      "bytes": 278176,
+      "sha256": "69cd4de2d90456f16d919b78c1366a2236698219aa1c836dd0c57420de2a8d5b"
+    },
+    "figure_spec.normalized.json": {
+      "bytes": 7334,
+      "sha256": "9399e97b9bbb0b7eaa2cc1bb13407be81a549e9e6f13ff7b05af0937a15f853b"
+    },
+    "element_map.csv": {
+      "bytes": 1632,
+      "sha256": "0b45b1a336d154621af28da8b427ab9b3e8c40d022996b6c61ce3a4743326655"
+    }
+  },
+  "technical_scope": "Structural validation and file export only; scientific semantics and rendered visual quality require separate agent review.",
+  "panel_count": 4,
+  "reading_order": [
+    "question",
+    "method",
+    "result",
+    "conclusion"
+  ],
+  "panels": [
+    {
+      "id": "question",
+      "role": "question",
+      "kind": "diagram",
+      "label": "A"
+    },
+    {
+      "id": "method",
+      "role": "method",
+      "kind": "diagram",
+      "label": "B"
+    },
+    {
+      "id": "result",
+      "role": "result",
+      "kind": "chart",
+      "label": "C"
+    },
+    {
+      "id": "conclusion",
+      "role": "conclusion",
+      "kind": "text",
+      "label": "D"
+    }
+  ],
+  "role_coverage": {
+    "question": true,
+    "method": true,
+    "result": true,
+    "conclusion": true
+  }
+}

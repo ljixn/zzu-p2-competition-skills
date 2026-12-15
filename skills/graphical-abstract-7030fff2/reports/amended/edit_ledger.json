@@ -1,0 +1,18 @@
+{
+  "schema_version": "svg-amendment-ledger/v1",
+  "status": "amended",
+  "source_svg": "reports\\figure.svg",
+  "source_svg_sha256": "1785a5d166ec869444f6fd2bbf0cf70e785d3ce1665bcc827c501e250c3a31c7",
+  "edited_svg_sha256": "fa015207af811a9f36822acf54025e4141e1a8d4371685a6b89597e63e4237d6",
+  "source_svg_untouched": true,
+  "changes": [
+    {
+      "id": "node-label-8-question-object",
+      "attribute": "text",
+      "old_value": "\n    ",
+      "new_value": "Amended object"
+    }
+  ],
+  "changed_count": 1,
+  "scope": "Exact ID and old-value checks only. Unmodified scientific content still requires review."
+}

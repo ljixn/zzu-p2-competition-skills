@@ -1,0 +1,22 @@
+{
+  "case_id": "synthetic-example-not-a-formal-case",
+  "status": "exported",
+  "uncertainty": "none",
+  "change_log": ".\\reports\\amend_changes.json",
+  "artifacts": {
+    "figure.svg": "figure.svg",
+    "figure.pdf": "figure.pdf",
+    "figure.png": "figure.png",
+    "element_map.csv": "element_map.csv",
+    "technical_report.json": "technical_report.json",
+    "evidence_index.json": "evidence_index.json"
+  },
+  "hashes": {
+    "figure.svg": "1785a5d166ec869444f6fd2bbf0cf70e785d3ce1665bcc827c501e250c3a31c7",
+    "figure.pdf": "d193f5f1718fec386a37ce369d4642f51102427d79ba98abb34439a62f32830b",
+    "figure.png": "69cd4de2d90456f16d919b78c1366a2236698219aa1c836dd0c57420de2a8d5b",
+    "element_map.csv": "0b45b1a336d154621af28da8b427ab9b3e8c40d022996b6c61ce3a4743326655",
+    "technical_report.json": "18f265365455d7f4896f22fc01afd8c95b46ab301e1b5d9fd3c2ca504972db9f",
+    "evidence_index.json": "c1e36e41e437864e56013c281a967240a5289596691966ad2635d6e99e7bf3e0"
+  }
+}
