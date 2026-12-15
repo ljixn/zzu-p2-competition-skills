@@ -22,8 +22,20 @@ description: 当需要把真实论文或研究材料转换为可编辑、可讲�
 - 每页 `evidence` 精确到论文页码/章节/图/表，并写明 `supports`；数字、单位、图号、方法名称和结论强度逐项保持原文。
 - 使用论文原图时从实际 PDF 提取或裁剪并保留图号；不得用占位图或凭空曲线代替。重绘仅在任务允许且有真实数据时进行，并标明重绘。
 - 区分本文结果、他人工作和示意图；限制与不确定性须进入主线，而非只放附带文件。
+- 每条 `evidence` 必须写明 `role`、`source_quote`、`unit`、`condition` 和 `uncertainty`；`role` 只能取 `own_result`、`other_work`、`schematic`、`method` 或 `limitation`。短原文引用不得改写数字、单位或结论强度。
 
-## 3. 在真实模板中构建
+## 3. 先绑定论文证据再写页面
+
+先建立页码文本、图/表候选和可选裁剪记录；候选是线索，不是金标准：
+
+```bash
+SKILL_ROOT=/skills/weekly-skill
+python3 "$SKILL_ROOT/scripts/paper_intake.py" --pdf /path/to/paper.pdf --out /app/work/paper-intake
+```
+
+人工确认候选后，才把确认的 `caption_id`、PDF 页码、裁剪框和源哈希用于页面。正文中的 “Figure 1 shows…” 只是引用线索，不能直接当作图注裁剪。输出侧车必须记录哪些项经过人工核对、哪些仍是待核项。
+
+## 4. 在真实模板中构建
 
 先检查模板，再选择实际布局名称或索引：
 
@@ -39,14 +51,32 @@ python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.ppt
 
 新建模式保留模板母版、版式和主题；若案例要求改编起始 deck，使用 `mode: edit` 和 `source_deck`，不要清空原稿。输出还包括 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。
 
-## 4. 保存后逐页复核
+## 5. 保存后逐页复核
 
 - 对照论文检查每页主张、数值、单位、图表引用、结论强度和备注；确认页序服务论文贡献，且没有遗漏关键限制。
 - 实际查看每张 `rendered/slide-*.png`，检查文字溢出、遮挡、乱码、图片变形/裁切、模板破坏、页脚冲突和投影可读性。
 - 有问题时只修改相关页面或证据映射，重新保存、渲染并复核。`saved`/`rendered` 只是技术状态，不代表科学或视觉质量通过。
+- 渲染完成后运行确定性交付审计，把硬错误与 `needs_review` 区分开：
 
-## 5. 正式结果
+```bash
+python3 "$SKILL_ROOT/scripts/deck_engine.py" audit \
+  --deck /app/output/presentation.pptx \
+  --paper /path/to/paper.pdf \
+  --rendered /app/output/rendered \
+  --out /app/output/audit_report.json
+```
+
+## 6. 正式结果
 
 按当前 `output_contract` 写 `/app/output/result.json`，保留全部必需字段、类型与 `case_id`，链接最终 PPTX、PDF/PNG、页级证据和版本记录。正式结果与 deck 必须指向同一版本；图表无法提取、模板缺失或部分完成须如实说明。
 
 `examples/synthetic_deck_spec.json` 是合成接口示例，不是正式案例答案。
+
+在写入 `result.json` 后，若案例提供机器可读 `output_contract`，运行通用合同校验，不要猜测隐藏 schema：
+
+```bash
+python3 "$SKILL_ROOT/scripts/result_contract.py" \
+  --case /input/case.json \
+  --result /app/output/result.json \
+  --output-dir /app/output
+```

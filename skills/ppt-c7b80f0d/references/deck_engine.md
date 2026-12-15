@@ -90,6 +90,16 @@ Edit mode always saves to a new `/app/output/presentation.pptx`; it does not ove
 
 Every content slide requires evidence and speaker notes unless an explicit `evidence_optional`/`notes_optional` exception is justified. Evidence `supports` must identify the exact supported claim, value or image; a generic paper citation is not enough. Keep page text concise and put transitions, qualifications and anticipated follow-up detail in notes. For Q&A preparation, add source-backed backup slides within the case slide limit, or provide a separate allowed companion file if the contract permits.
 
+Structured evidence fields are mandatory:
+
+- `role`: `own_result`, `other_work`, `schematic`, `method`, or `limitation`;
+- `source_quote`: a short verbatim quote containing the key value or conclusion;
+- `unit`: the exact unit, or a clear statement that it is not applicable;
+- `condition`: dataset, method, or scope needed to interpret the value;
+- `uncertainty`: explicit uncertainty, limitation, or reason no uncertainty statement exists.
+
+These fields are emitted to `evidence_map.csv`. A missing role, quote, condition, or uncertainty fails `validate`.
+
 The builder writes:
 
 - `presentation.pptx` (reopened after saving);

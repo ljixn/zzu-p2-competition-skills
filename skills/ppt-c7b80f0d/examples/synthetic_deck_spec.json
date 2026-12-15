@@ -10,6 +10,6 @@
   "max_slides": 2,
   "slides": [
     {"layout": "Title Slide", "title": "Synthetic paper title", "evidence_optional": true, "notes_optional": true},
-    {"layout": "Title and Content", "title": "Synthetic source-bound claim", "claim": "A synthetic result is shown only to demonstrate the interface", "bullets": ["Replace every value and statement with actual case evidence"], "notes": "Explain that this is a synthetic interface example, not a formal case result.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "supports": "Synthetic interface claim only"}]}
+    {"layout": "Title and Content", "title": "Synthetic source-bound claim", "claim": "A synthetic result is shown only to demonstrate the interface", "bullets": ["Replace every value and statement with actual case evidence"], "notes": "Explain that this is a synthetic interface example, not a formal case result.", "evidence": [{"file": "synthetic_paper.pdf", "locator": "synthetic p. 1", "role": "method", "source_quote": "Synthetic interface example; not scientific data.", "unit": "none", "condition": "Synthetic demonstration only", "uncertainty": "No scientific result is represented", "supports": "Synthetic interface claim only"}]}
   ]
 }
