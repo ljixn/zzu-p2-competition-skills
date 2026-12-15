@@ -29,8 +29,6 @@ python3 "$SKILL_ROOT/scripts/figure_engine.py" validate --spec /app/work/figure_
 python3 "$SKILL_ROOT/scripts/figure_engine.py" build --spec /app/work/figure_spec.json --out /app/output
 ```
 
-`validate` 会一次性列出全部结构问题（以 ` | ` 连接），错误信息附带合法取值与已声明节点清单；图例与连接不一致时返回 `status: valid` 并附 `warnings`，须逐条处理后再进入 build。
-
 输出 SVG、PDF、PNG、`element_map.csv`、规范化规格和技术报告。复杂接口可在 SVG 副本上精细调整，但须保留文本、命名元素和来源映射，并用 `render-svg` 重新导出。
 
 ## 4. 对照来源与实际预览

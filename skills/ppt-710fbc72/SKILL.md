@@ -28,12 +28,9 @@ description: 当需要把论文、图表或既有 PPT 真实套入指定模板�
 ```bash
 SKILL_ROOT=/skills/weekly-skill
 python3 "$SKILL_ROOT/scripts/deck_engine.py" inspect --deck /path/to/actual-template.pptx --out /app/work/template_inspection.json
-python3 "$SKILL_ROOT/scripts/deck_engine.py" validate --spec /app/work/deck_spec.json
 python3 "$SKILL_ROOT/scripts/deck_engine.py" build --spec /app/work/deck_spec.json --out /app/output
 python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 ```
-
-`validate` 在构建前核对规格的全部机械合同，并把每页 `layout` 与模板实际存在的版式逐项对照；版式名不匹配时直接给出可用版式清单和最接近名称，避免先构建失败再回头查模板。
 
 新建模式从 `template` 加载并保留母版/布局；改编既有 deck 使用 `mode: edit` 和 `source_deck`，不得清空原稿。输出 `evidence_map.csv`、`change_log.csv`、技术报告和逐页渲染。
 

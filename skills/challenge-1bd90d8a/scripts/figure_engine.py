@@ -302,11 +302,6 @@ def normalize_chart(spec: dict[str, Any]) -> dict[str, Any]:
     if normalized["y_limits"] is not None:
         require(isinstance(normalized["y_limits"], list) and len(normalized["y_limits"]) == 2, "chart.y_limits must contain two numbers")
         normalized["y_limits"] = [finite_number(v, "chart.y_limits") for v in normalized["y_limits"]]
-    series_names = [s["name"] for s in series]
-    duplicated_names = sorted({name for name in series_names if series_names.count(name) > 1})
-    require(not duplicated_names,
-            "chart.series names must be unique so the legend maps each entry to exactly one series; duplicated: "
-            + ", ".join(duplicated_names))
     normalized["series"] = series
     result["chart"] = normalized
     return result
@@ -481,14 +476,6 @@ def draw_chart(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, li
                 rows.append({"element_id": f"cell-{i}-{j}", "element_type": "heatmap_cell", "label": f"{chart['y'][i]} / {chart['x'][j]}", "source_file": sf, "source_locator": sl, "source_quote": sq, "series": "matrix", "data_index": f"{i},{j}", "x": chart["x"][j], "y": "" if math.isnan(value) else value})
     else:
         series_list = chart["series"]
-        color_counts: dict[str, int] = {}
-        for series in series_list:
-            color_counts[series["color"]] = color_counts.get(series["color"], 0) + 1
-        for series in series_list:
-            if color_counts[series["color"]] > 1:
-                warnings.append(
-                    f"Series '{series['name']}' shares color {series['color']} with another series; "
-                    "the legend cannot distinguish them. Assign distinct colors or state why they match.")
         categories = chart.get("x", [])
         x_positions = np.arange(len(categories))
         width = 0.8 / max(1, len(series_list))

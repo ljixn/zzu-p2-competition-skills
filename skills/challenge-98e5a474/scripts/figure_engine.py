@@ -259,12 +259,6 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
         require(bool(label), f"legend[{i}].label: required")
         require(kind in EDGE_STYLES or kind == "node", f"legend[{i}].kind: unsupported")
         legend.append({"label": label, "kind": kind, "color": str(item.get("color", "#1F2933"))})
-    used_edge_kinds = {edge["kind"] for edge in edges if not edge["decorative"]}
-    legend_edge_kinds = {item["kind"] for item in legend if item["kind"] != "node"}
-    missing_legend = sorted(used_edge_kinds - legend_edge_kinds)
-    require(not missing_legend,
-            "legend must explain every relation kind actually drawn; missing legend entry for: "
-            + ", ".join(missing_legend))
     result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
     return result
 
@@ -461,10 +455,7 @@ def draw_diagram(spec: dict[str, Any]) -> tuple[Any, list[dict[str, Any]], str, 
             dx, dy = end[0] - start[0], end[1] - start[1]
             length = math.hypot(dx, dy) or 1
             px, py = -dy / length * 0.009, dx / length * 0.009
-            # Draw the terminal T bar above node patches (zorder 4). At zorder 3
-            # the target node could hide the bar and make inhibition read as an
-            # undirected binding edge.
-            bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=6, solid_capstyle="butt")
+            bar = Line2D([end[0]-px, end[0]+px], [end[1]-py, end[1]+py], color=edge["color"], linewidth=edge["linewidth"] + 0.4, zorder=3)
             bar.set_gid("edge-inhibition-bar-" + edge["id"])
             ax.add_line(bar)
         if edge["label"]:

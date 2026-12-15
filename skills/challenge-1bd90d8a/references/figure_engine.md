@@ -84,8 +84,6 @@ Bar example:
 
 For `line` and `scatter`, each series may carry numeric or categorical `x`; otherwise positions are indices. For `heatmap`, provide `matrix`, matching `x` columns and `y` rows, `cmap`, `cbar_label`, and a chart-level source or matching `cell_sources`. Do not calculate new statistics merely to fill the spec: values and error bars must be supplied by the case or computed by a separately documented, requested analysis.
 
-Legend-to-data mapping: series names must be unique so each legend entry maps to exactly one series (validation rejects duplicates). If two series deliberately share a color, the builder warns; give each series a distinct color or explain the shared encoding.
-
 ## Outputs and interpretation
 
 The builder writes:

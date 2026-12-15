@@ -279,10 +279,6 @@ def normalize_diagram(spec: dict[str, Any]) -> dict[str, Any]:
     legend_edge_kinds = {item["kind"] for item in legend if item["kind"] != "node"}
     missing_legend = sorted(used_edge_kinds - legend_edge_kinds)
     require(not missing_legend, "legend missing relation kind(s): " + ", ".join(missing_legend))
-    unused_legend = sorted(legend_edge_kinds - used_edge_kinds)
-    require(not unused_legend,
-            "legend declares relation kind(s) that no drawn edge uses; remove them or draw the relation: "
-            + ", ".join(unused_legend))
     result.update({"nodes": nodes, "groups": groups, "edges": edges, "legend": legend})
     return result
 

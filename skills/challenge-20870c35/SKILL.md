@@ -28,12 +28,9 @@ description: 当需要按报告目标、听众、时长和问答压力组织已�
 ```bash
 SKILL_ROOT=/skills/weekly-skill
 python3 "$SKILL_ROOT/scripts/deck_engine.py" inspect --deck /path/to/actual-template.pptx --out /app/work/template_inspection.json
-python3 "$SKILL_ROOT/scripts/deck_engine.py" validate --spec /app/work/deck_spec.json
 python3 "$SKILL_ROOT/scripts/deck_engine.py" build --spec /app/work/deck_spec.json --out /app/output
 python3 "$SKILL_ROOT/scripts/render_deck.py" --deck /app/output/presentation.pptx --out /app/output/rendered --dpi 150
 ```
-
-`validate` 在构建前核对规格的全部机械合同，并把每页 `layout` 与模板实际存在的版式逐项对照；版式名不匹配时直接给出可用版式清单和最接近名称，减少往返。
 
 保留母版和布局，输出 `evidence_map.csv`、`deck_outline.md`、`change_log.csv` 与技术报告。若提供起始 deck，改用 `mode: edit` 并保持原件不变。
 

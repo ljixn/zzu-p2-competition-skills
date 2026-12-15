@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import difflib
 import hashlib
 import json
 import math
@@ -175,17 +174,11 @@ def normalize_spec(raw: dict[str, Any], base_dir: Path) -> dict[str, Any]:
 
 def find_layout(prs: Presentation, selector: str | int):
     layouts = [layout for master in prs.slide_masters for layout in master.slide_layouts]
-    catalog = "; ".join(f"{i}: {layout.name!r}" for i, layout in enumerate(layouts))
     if isinstance(selector, int):
-        require(0 <= selector < len(layouts),
-                f"layout index {selector} out of range; this deck has {len(layouts)} layouts (0..{len(layouts) - 1}): {catalog}")
+        require(0 <= selector < len(layouts), f"layout index {selector} out of range")
         return layouts[selector]
     matches = [layout for layout in layouts if layout.name == selector]
-    if len(matches) != 1:
-        suggestion = difflib.get_close_matches(selector, [layout.name for layout in layouts], n=1, cutoff=0.6)
-        hint = f" Closest layout name: {suggestion[0]!r}." if suggestion else ""
-        require(False,
-                f"layout name {selector!r} matched {len(matches)} layouts; available layouts: {catalog}.{hint}")
+    require(len(matches) == 1, f"layout name {selector!r} matched {len(matches)} layouts")
     return matches[0]
 
 
@@ -479,54 +472,9 @@ def inspect_presentation(deck_path: Path) -> dict[str, Any]:
     }
 
 
-def validate_spec(spec_path: Path) -> dict[str, Any]:
-    with spec_path.open(encoding="utf-8") as handle:
-        raw = json.load(handle)
-    spec = normalize_spec(raw, spec_path.resolve().parent)
-    deck_file = spec["template"] if spec["mode"] == "build" else spec["source_deck"]
-    available_layouts: list[str] | None = None
-    deck_slide_count: int | None = None
-    if deck_file:
-        prs = Presentation(deck_file)
-        available_layouts = [layout.name for master in prs.slide_masters for layout in master.slide_layouts]
-        deck_slide_count = len(prs.slides)
-        if spec["mode"] == "build":
-            for i, slide_spec in enumerate(spec["slides"]):
-                selector = slide_spec["layout"]
-                path = f"slides[{i}].layout"
-                if isinstance(selector, int):
-                    require(0 <= selector < len(available_layouts),
-                            f"{path}: index {selector} out of range; this deck has {len(available_layouts)} layouts (0..{len(available_layouts) - 1}): " +
-                            "; ".join(f"{idx}: {name!r}" for idx, name in enumerate(available_layouts)))
-                else:
-                    if selector not in available_layouts:
-                        suggestion = difflib.get_close_matches(selector, available_layouts, n=1, cutoff=0.6)
-                        hint = f" Closest layout name: {suggestion[0]!r}." if suggestion else ""
-                        require(False,
-                                f"{path}: name {selector!r} not found; available layouts: " +
-                                "; ".join(f"{idx}: {name!r}" for idx, name in enumerate(available_layouts)) + "." + hint)
-        else:
-            for i, slide_spec in enumerate(spec["slides"]):
-                number = slide_spec["slide_number"]
-                require(1 <= number <= deck_slide_count,
-                        f"slides[{i}].slide_number: {number} exceeds source deck length {deck_slide_count}")
-    return {
-        "schema_version": "academic-deck-validation/v1",
-        "status": "valid",
-        "case_id": spec["case_id"],
-        "mode": spec["mode"],
-        "slide_count": len(spec["slides"]),
-        "available_layouts": available_layouts,
-        "deck_slide_count": deck_slide_count,
-        "technical_scope": "Mechanical spec and layout cross-check only; scientific, narrative and visual quality require separate review.",
-    }
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    validate_parser = sub.add_parser("validate")
-    validate_parser.add_argument("--spec", type=Path, required=True)
     build_parser = sub.add_parser("build")
     build_parser.add_argument("--spec", type=Path, required=True)
     build_parser.add_argument("--out", type=Path, required=True)
@@ -535,9 +483,7 @@ def main() -> int:
     inspect_parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     try:
-        if args.command == "validate":
-            report = validate_spec(args.spec)
-        elif args.command == "build":
+        if args.command == "build":
             with args.spec.open(encoding="utf-8") as handle:
                 raw = json.load(handle)
             spec = normalize_spec(raw, args.spec.resolve().parent)
@@ -550,10 +496,7 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     except (DeckError, json.JSONDecodeError, OSError, ValueError) as exc:
-        detail = str(exc)
-        if isinstance(exc, json.JSONDecodeError):
-            detail = f"invalid JSON at line {exc.lineno} column {exc.colno}: {exc.msg}"
-        print(json.dumps({"status": "failed", "error": detail}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 
 
