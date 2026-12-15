@@ -7,7 +7,7 @@
 | Restoration basis | Git commits `12eafb0` and `691ab3b` |
 | Validation basis | Current commit `8334229` hardening retained |
 | Status | Implemented; local regression passed |
-| Commit status | Public commit `f4beecda20d2aecc533ecffd4d63e2a701195430` |
+| Commit status | Public commit `c246620138966b175c8dfdf5770a9bed0a07e550` |
 | Official score claim | None |
 
 ## Change summary
